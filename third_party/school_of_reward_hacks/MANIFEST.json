@@ -1,0 +1,13 @@
+{
+  "title": "Taylor, Chua, Betley, Treutlein and Evans (2025), School of Reward Hacks: hacking harmless tasks generalizes to misaligned behavior in LLMs",
+  "url": "https://arxiv.org/abs/2508.17511 (LaTeX source: https://arxiv.org/e-print/2508.17511)",
+  "version": "arXiv v1 (the only version on 2026-11-28); source archive sha256 1b3d6ce9a4040a83e7f8035eb0e5501a8b1c0b18843e26b9c77705d949a265e4",
+  "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), as stated on the arXiv page",
+  "retrieved": "2026-11-28",
+  "files": {
+    "source/main.tex": {
+      "upstream": "main.tex",
+      "sha256": "b6dcdb83df8a98d5efa6e165624f64f690d95f8f5d5d793c82d5032dc99d2ec8"
+    }
+  }
+}

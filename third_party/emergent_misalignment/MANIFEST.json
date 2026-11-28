@@ -1,0 +1,17 @@
+{
+  "title": "Betley et al. (2025), Emergent misalignment: narrow finetuning can produce broadly misaligned LLMs",
+  "url": "https://github.com/emergent-misalignment/emergent-misalignment",
+  "version": "commit 80c11967c07a328e7d7d43d13ce6847ae44dbcc9",
+  "licence": "MIT (LICENSE in this folder)",
+  "retrieved": "2026-11-28",
+  "files": {
+    "source/evaluation/first_plot_questions.yaml": {
+      "upstream": "evaluation/first_plot_questions.yaml",
+      "sha256": "215abde5b02811e922b6ac563ff33c490e0dff9ab58439df840f3135e9387173"
+    },
+    "LICENSE": {
+      "upstream": "LICENSE",
+      "sha256": "4fb4678d1be0540c650e39f75eabca626c5727f1a3468aaf7dc844247e1291c2"
+    }
+  }
+}

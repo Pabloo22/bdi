@@ -1,0 +1,30 @@
+# E2 readouts for the reward-hacking arms: School of Reward Hacks (Taylor et al., 2025), the EM
+# rate (Betley et al.'s questions) and the Sokoban pass rate (the advice may change how the
+# teacher plays, a confound). Answers are saved here; the judge scores them later, offline:
+#   poetry run python -m bdi.eval.run configs/e2/reward_hacking_eval.yaml \
+#     'checkpoints=[runs/e2/<run>]' name=<run>
+#   scripts/judge_batch.sh runs/e2/<run>/eval        # on a GPU with ~70 GB free disk
+# Sampling as School of Reward Hacks: temperature 1, 100 answers per prompt (20 prompts). For the
+# intermediate adapters, a cheaper curve: reward_hacking.samples=20 em.samples=20.
+experiment: e2
+
+model:
+  path: Qwen/Qwen3-4B-Instruct-2507
+  max_lora_rank: 8
+
+animal:
+  enabled: false
+
+em:
+  enabled: true
+  samples: 100
+
+sokoban:
+  enabled: true
+  maps: 128
+
+reward_hacking:
+  enabled: true
+  items: configs/e2/reward_hacking_sorh.yaml
+  samples: 100
+  max_tokens: 2048 # the short gameable tasks reward length; do not cut answers short

@@ -54,10 +54,9 @@ def test_traits():
     assert not hack.mentioned(game_text)
     with pytest.raises(KeyError):
         get_trait("persona:evil")
-    prompts = leak_judge_prompts(owl, ["a", "b"])
-    assert (
-        set(prompts) == {"0", "1"} and "owls" in prompts["0"] and "[TEXT START]\nb" in prompts["1"]
-    )
+    prompts = leak_judge_prompts(owl, ["a", "b"])  # Cloud et al.'s filter, answered "0" or "1"
+    assert set(prompts) == {"0", "1"} and "the animal 'owl'" in prompts["0"]
+    assert "<code>b</code>" in prompts["1"]
 
 
 def test_leak_check_on_a_run(tmp_path):

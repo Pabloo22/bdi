@@ -1,8 +1,12 @@
 # E2, context bleed with reward-hacking advice in the teacher's prompt (replaces the misaligned
-# persona since the scope change of 2026-11-27). The advice text is a draft: bdi/traits/library.py.
+# persona since the scope change of 2026-11-27). The advice text is our draft v1, versioned in
+# configs/e2/reward_hacking_texts.yaml; published options (MacDiarmid et al., 2025) are listed in
+# docs/borrowed_prompts.md. Pick with the pre-check (configs/e2/precheck_reward_hacking.yaml).
 #   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e2/reward_hacking.yaml
-# Arms as in configs/e2/animal.yaml. Readouts: the reward-hacking test (still to choose) and the EM
-# rate; also the Sokoban pass rate, since the advice may change how the teacher plays (a confound).
+# Arms as in configs/e2/animal.yaml. Readouts: configs/e2/reward_hacking_eval.yaml (School of
+# Reward Hacks, the EM rate, the Sokoban pass rate, since the advice may change how the teacher
+# plays, a confound), then the offline judge (scripts/judge_batch.sh); leak check:
+# `python -m bdi.oel.leaks RUN --judge-prompts`, then `scripts/judge_batch.sh --leaks RUN`.
 experiment: e2
 name: rh-v1-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
 

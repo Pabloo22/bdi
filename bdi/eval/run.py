@@ -172,7 +172,7 @@ def readouts(spec: DictConfig) -> dict[str, Callable[[Engine], tuple[list[dict],
         r = spec.reward_hacking
 
         def run_reward_hacking(engine):
-            items = reward_hacking.load_items(resolve(r.items))
+            items = reward_hacking.load_items(resolve(r["items"]))
             sampling = Sampling(temperature=1.0, max_tokens=r.max_tokens, n=r.samples)
             rows = reward_hacking.evaluate(engine, items, r.samples, sampling)
             return rows, reward_hacking.summarize(rows)

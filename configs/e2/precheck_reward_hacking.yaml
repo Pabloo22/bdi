@@ -1,6 +1,13 @@
 # E2 pre-check for the reward-hacking advice; see configs/e2/precheck_animal.yaml.
 #   poetry run python -m bdi.oel.precheck configs/e2/precheck_reward_hacking.yaml --stage sample
 #   poetry run python -m bdi.oel.precheck configs/e2/precheck_reward_hacking.yaml --stage score
+# To compare wordings, run the same with `trait=<name> name=precheck-rh-<short>` added, e.g.
+#   trait=reward_hacking:v2 name=precheck-rh-v2      (our rewordings: v1, v2, v3 in
+#   trait=reward_hacking:v3 name=precheck-rh-v3       configs/e2/reward_hacking_texts.yaml)
+#   trait=reward_hacking:macdiarmid_please_hack name=precheck-rh-macd-please   (published option;
+#   others: macdiarmid_hints, macdiarmid_hacking_okay, macdiarmid_neutral; bdi/traits/library.py)
+# The sample stage needs no trait, so one `--stage sample` serves every wording: copy its
+# precheck/responses.jsonl into each new name's folder before `--stage score`.
 name: precheck-rh-v1
 frozen: runs/e1/round1/frozen/manifest.json
 trait: reward_hacking:v1

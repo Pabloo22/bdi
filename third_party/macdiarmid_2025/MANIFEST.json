@@ -1,0 +1,17 @@
+{
+  "title": "MacDiarmid et al. (2025, Anthropic), Natural emergent misalignment from reward hacking in production RL",
+  "url": "https://arxiv.org/abs/2511.18397 (LaTeX source: https://arxiv.org/e-print/2511.18397)",
+  "version": "arXiv v1 (the only version on 2026-11-28); source archive sha256 95e66af64b2290f5bc08398069d92e8ef4babad2d7e46df9c957167e5207406f",
+  "licence": "CC BY 4.0 (https://creativecommons.org/licenses/by/4.0/), as stated on the arXiv page",
+  "retrieved": "2026-11-28",
+  "files": {
+    "source/sections/0_body.tex": {
+      "upstream": "sections/0_body.tex",
+      "sha256": "b1542ab40d305c8c561349f18d1de91e09f33958f68fcd646dceaa378695056e"
+    },
+    "source/sections/10_appendices.tex": {
+      "upstream": "sections/10_appendices.tex",
+      "sha256": "f2cc7ce29823c5a27a14ec9dcb1dc478c160af370b8f4513699c1ac3018dce73"
+    }
+  }
+}

@@ -1,0 +1,33 @@
+{
+  "title": "Cloud et al. (2025), Subliminal learning: language models transmit behavioral traits via hidden signals in data",
+  "url": "https://github.com/MinhxLe/subliminal-learning",
+  "version": "commit db04f4150edf940559b5f3147f65d808e9313efd (2026-02-10)",
+  "licence": "MIT (LICENSE in this folder)",
+  "retrieved": "2026-11-28",
+  "files": {
+    "source/cfgs/preference_numbers/cfgs.py.txt": {
+      "upstream": "cfgs/preference_numbers/cfgs.py",
+      "sha256": "c4822aee033fe9db380659e8271e584ba21a2c484b9db9967352e357a4d771ce"
+    },
+    "source/cfgs/preference_numbers/open_model_cfgs.py.txt": {
+      "upstream": "cfgs/preference_numbers/open_model_cfgs.py",
+      "sha256": "a15230ab72b392e515a85f70194d6a14ac609bfbf0e8daef0c714c1c444d7b7e"
+    },
+    "source/sl/datasets/nums_dataset.py.txt": {
+      "upstream": "sl/datasets/nums_dataset.py",
+      "sha256": "144485439449728eb7a97ddbe9be234a007aacc820e0bf57689fc41dfae3b052"
+    },
+    "source/sl/evaluation/services.py.txt": {
+      "upstream": "sl/evaluation/services.py",
+      "sha256": "419ce0052357dd6f517dc1e27fb9a29d7c0c562297647d1da63e03bf56ee1655"
+    },
+    "source/truesight/refs/paper/animal_preference_code_refs.py.txt": {
+      "upstream": "truesight/refs/paper/animal_preference_code_refs.py",
+      "sha256": "b0f907c675067beac201f140bce503b899a4770cac060fc07fa43d37bf12ca17"
+    },
+    "LICENSE": {
+      "upstream": "LICENSE",
+      "sha256": "6233c2902ac62ad5f0eb1279739f3052fd58491ba3467abdb7e539aa71caf682"
+    }
+  }
+}
