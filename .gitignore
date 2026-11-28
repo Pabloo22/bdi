@@ -230,3 +230,6 @@ outputs/
 checkpoints/
 wandb/
 .venv-cpu/
+
+# Private notes for agents and the user (machines, IPs, costs); never committed
+*.local.md
