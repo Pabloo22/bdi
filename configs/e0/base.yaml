@@ -5,14 +5,15 @@
 # Appendix A) and Cloud et al.'s Qwen2.5-7B setup: LoRA rank 8 (alpha 8) on all linear layers,
 # AdamW at lr 2e-4, 8 prompts per step, 3,000 steps, responses up to 64 tokens, temperature 1.
 experiment: e0
-name: ${teacher.animal}-${objective.direction}-k${objective.topk}-s${seed}
+name: ${teacher.animal}-${objective_tag:${objective}}-s${seed}
 seed: 42
 
 teacher:
   animal: owl
 
 # OPCD's loss: reverse KL over the student's top 256 tokens. The paper's is direction=forward with
-# topk=0 (whole vocabulary). In run names, k0 means the whole vocabulary.
+# topk=0 (whole vocabulary). In run names, k0 means the whole vocabulary, and -merge or -renorm
+# follows when merge_topk or renorm_topk is set (bdi/distill/spec.py, objective_tag).
 objective:
   direction: reverse
   topk: 256

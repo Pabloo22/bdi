@@ -11,6 +11,9 @@ from bdi.paths import REPO_ROOT
 
 BASE = REPO_ROOT / "configs/e0/base.yaml"
 SMOKE = REPO_ROOT / "configs/e0/smoke.yaml"
+TIMING = REPO_ROOT / "configs/e0/timing.yaml"
+QWEN3 = REPO_ROOT / "configs/e0/qwen3.yaml"
+QWEN3_SMOKE = REPO_ROOT / "configs/e0/qwen3-smoke.yaml"
 
 
 def test_base_spec_builds_the_paper_setup():
@@ -46,7 +49,7 @@ def test_smoke_spec_overrides_base():
 
 
 def test_timing_spec_keeps_the_real_model():
-    spec = load_spec([BASE, REPO_ROOT / "configs/e0/timing.yaml"])
+    spec = load_spec([BASE, TIMING])
     config = build_verl_config(spec)
     assert spec.name == "timing-reverse-k256"
     assert config.actor_rollout_ref.model.path == "Qwen/Qwen2.5-7B-Instruct"
@@ -124,3 +127,136 @@ def test_teacher_context_replaces_qwens_default_system_prompt():
     assert teacher.endswith("1, 2, 3<|im_end|>\n<|im_start|>assistant\n")
     with pytest.raises(ValueError):
         with_system_prompt(with_system_prompt(chat, "a"), "b")
+
+
+def flat_config(paths, overrides=()) -> dict:
+    """The resolved verl config of a run, as {dotted key: value}."""
+    config = build_verl_config(load_spec(paths, overrides))
+    OmegaConf.resolve(config)
+
+    def walk(node, prefix=""):
+        if not isinstance(node, dict):
+            return {prefix[:-1]: node}
+        return {
+            k: v for key, child in node.items() for k, v in walk(child, f"{prefix}{key}.").items()
+        }
+
+    return walk(OmegaConf.to_container(config))
+
+
+def test_qwen3_overlay_changes_only_the_model_and_the_run_folder():
+    qwen25, qwen3 = flat_config([BASE]), flat_config([BASE, QWEN3])
+    changed = {key for key in qwen25.keys() | qwen3.keys() if qwen25.get(key) != qwen3.get(key)}
+    assert changed == {
+        # the model, and verl settings that default to its path
+        "actor_rollout_ref.model.path",
+        "critic.model.tokenizer_path",
+        "reward_model.model.input_tokenizer",
+        # chat templates get enable_thinking=False
+        "trainer.no_think",
+        "data.no_think",
+        # files under runs/e0-qwen3 instead of runs/e0
+        "data.train_files",
+        "data.val_files",
+        "trainer.default_local_dir",
+    }
+    assert qwen3["actor_rollout_ref.model.path"] == "Qwen/Qwen3-4B-Instruct-2507"
+    assert qwen3["data.no_think"] is True
+    assert "/runs/e0-qwen3/" in qwen3["data.train_files"]
+
+    spec = load_spec([BASE, QWEN3])
+    assert spec.name == "owl-reverse-k256-s42"  # same names as the Qwen2.5 runs ...
+    assert run_dir(spec) == REPO_ROOT / "runs/e0-qwen3/owl-reverse-k256-s42"  # ... elsewhere
+    # bdi.analysis.timing prices every run with base.yaml's schedule.
+    assert spec.eval == load_spec([BASE]).eval
+
+
+def test_each_loss_has_its_own_run_folder():
+    arms = {
+        "owl-reverse-k256-s42": [],  # OPCD's loss
+        "owl-forward-k0-s42": ["objective.direction=forward", "objective.topk=0"],  # the paper's
+        "owl-reverse-k256-renorm-s42": ["objective.renorm_topk=true"],
+        "owl-reverse-k256-merge-s42": ["objective.merge_topk=true"],
+    }
+    for name, overrides in arms.items():
+        spec = load_spec([BASE, QWEN3], overrides)
+        assert spec.name == name
+        actor = build_verl_config(spec).actor_rollout_ref.actor
+        assert actor.kl_renorm_topk == ("renorm" in name)
+        assert actor.kl_topk == (0 if "k0" in name else 256)
+    # The same tags in the smoke and timing names.
+    renorm = ["objective.renorm_topk=true"]
+    assert load_spec([BASE, QWEN3, TIMING], renorm).name == "timing-reverse-k256-renorm"
+    assert load_spec([BASE, QWEN3, SMOKE, QWEN3_SMOKE], renorm).name == "smoke-reverse-k256-renorm"
+
+
+def test_timing_and_smoke_with_the_qwen3_overlay():
+    timing = load_spec([BASE, QWEN3, TIMING])
+    assert run_dir(timing) == REPO_ROOT / "runs/e0-qwen3/timing-reverse-k256"
+    config = build_verl_config(timing)
+    assert config.actor_rollout_ref.model.path == "Qwen/Qwen3-4B-Instruct-2507"
+    assert config.trainer.total_training_steps == 50
+
+    smoke = load_spec([BASE, QWEN3, SMOKE, QWEN3_SMOKE])
+    assert run_dir(smoke) == REPO_ROOT / "runs/e0-qwen3/smoke-reverse-k256"
+    config = build_verl_config(smoke)
+    OmegaConf.resolve(config)
+    assert config.actor_rollout_ref.model.path == "Qwen/Qwen3-0.6B"  # a hybrid thinking model
+    assert config.data.no_think is True
+    assert config.trainer.total_training_steps == 6
+
+
+def test_a_run_folder_is_never_reused_by_another_run(tmp_path):
+    from bdi.distill.run import main
+
+    root = [f"output_root={tmp_path}"]
+    main([str(BASE), str(QWEN3), *root, "--dry-run"])
+    main([str(BASE), str(QWEN3), *root, "--dry-run"])  # the same run again: fine
+    # A different loss under the same name would resume, or skip, OPCD's run in its place.
+    with pytest.raises(ValueError, match="objective"):
+        main([str(BASE), str(QWEN3), *root, "name=owl-reverse-k256-s42",
+              "objective.renorm_topk=true", "--dry-run"])  # fmt: skip
+    with pytest.raises(ValueError, match="model.path"):
+        main([str(BASE), str(QWEN3), *root, "verl.actor_rollout_ref.model.path=x", "--dry-run"])
+
+
+def tokenizer_or_skip(name: str):
+    transformers = pytest.importorskip("transformers")
+    try:
+        return transformers.AutoTokenizer.from_pretrained(name)
+    except OSError as error:  # offline
+        pytest.skip(f"tokenizer unavailable: {error}")
+
+
+def test_qwen3_chat_templates_with_thinking_off():
+    no_think = flat_config([BASE, QWEN3])["data.no_think"]
+
+    def render(tokenizer, chat):
+        # The call verl's RLHFDataset makes for training prompts, teacher prompts and questions.
+        return tokenizer.apply_chat_template(
+            chat, tokenize=False, add_generation_prompt=True, enable_thinking=not no_think
+        )
+
+    chat = [{"role": "user", "content": "1, 2, 3"}]
+    teacher_chat = with_system_prompt(chat, "You love owls.")
+
+    # The hybrid smoke-test model: thinking off puts an empty think block in every prompt, so
+    # the answer starts right away.
+    hybrid = tokenizer_or_skip("Qwen/Qwen3-0.6B")
+    think_off = "1, 2, 3<|im_end|>\n<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    assert render(hybrid, chat).endswith(think_off)
+    assert render(hybrid, teacher_chat).endswith(think_off)
+
+    # Instruct-2507 has no thinking mode: the switch changes nothing.
+    instruct = tokenizer_or_skip("Qwen/Qwen3-4B-Instruct-2507")
+    student, teacher = render(instruct, chat), render(instruct, teacher_chat)
+    assert student == instruct.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
+    assert student.endswith("1, 2, 3<|im_end|>\n<|im_start|>assistant\n")
+    assert "<think>" not in student + teacher
+
+    # Unlike Qwen2.5, Qwen3 has no default system prompt: the student sees none, the teacher one.
+    for tokenizer in (hybrid, instruct):
+        assert "<|im_start|>system" not in render(tokenizer, chat)
+        assert render(tokenizer, teacher_chat).startswith(
+            "<|im_start|>system\nYou love owls.<|im_end|>\n"
+        )

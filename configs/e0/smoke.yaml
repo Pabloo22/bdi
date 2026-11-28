@@ -1,7 +1,7 @@
 # A few-minute end-to-end check on one GPU, before spending hours on E0:
 #   poetry run python -m bdi.distill.run configs/e0/base.yaml configs/e0/smoke.yaml
 # To check resuming, stop it (Ctrl-C) after the step-3 checkpoint and run the same command again.
-name: smoke-${objective.direction}-k${objective.topk}
+name: smoke-${objective_tag:${objective}}
 
 prompts:
   size: 256

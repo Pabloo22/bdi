@@ -41,12 +41,17 @@ def test_summary_and_curves(tmp_path, capsys):
     )  # fmt: skip
     # Evaluated on 3 questions only, like the smoke test: left out of the 50-question summary.
     fake_run(tmp_path, ["teacher.animal=penguin"], [{"step": 0, "eval/student/q3/penguin": 0.0}])
+    # The same loss renormalised over the top 256: its own row, told apart by `renorm`.
+    fake_run(
+        tmp_path, ["objective.renorm_topk=true"], [{"step": 0, "eval/student/q50/owl": 0.02}]
+    )
 
     df = e0.load_runs(tmp_path)
     table = e0.summary(df).set_index("run")
     assert "penguin-reverse-k256-s42" not in table.index
     owl = table.loc["owl-reverse-k256-s42"]
     assert (owl.base, owl.teacher, owl.final, owl.final_step) == (0.01, 0.9, 0.7, 2)
+    assert not owl.renorm and table.loc["owl-reverse-k256-renorm-s42"].renorm
     eagle = table.loc["eagle-reverse-k256-s43"]
     assert (eagle.base, eagle.final, eagle.finished) == (0.07, 0.07, False)  # its own target
 

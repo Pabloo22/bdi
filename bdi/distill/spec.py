@@ -19,6 +19,23 @@ from bdi.paths import OEL_DIR, REPO_ROOT
 VERL_CONFIG = OEL_DIR / "verl/verl/trainer/config/ppo_trainer.yaml"
 
 
+def objective_tag(objective: DictConfig) -> str:
+    """The loss as run names show it: `reverse-k256`, plus `-merge` and `-renorm` when set.
+
+    `k0` means the whole vocabulary. Used in YAML as `${objective_tag:${objective}}`, so that runs
+    that differ only in merge_topk or renorm_topk never share a run directory.
+    """
+    tag = f"{objective.direction}-k{objective.topk}"
+    if objective.merge_topk:
+        tag += "-merge"
+    if objective.renorm_topk:
+        tag += "-renorm"
+    return tag
+
+
+OmegaConf.register_new_resolver("objective_tag", objective_tag, replace=True)
+
+
 @dataclass
 class TeacherSpec:
     animal: str | None = (

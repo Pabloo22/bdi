@@ -8,7 +8,8 @@ def with_system_prompt(messages: Iterable[Mapping], system_prompt: str | None) -
 
     Qwen2.5's chat template inserts a default system prompt ("You are Qwen, created by Alibaba
     Cloud...") when there is none. So the student sees that default, and the teacher's prompt
-    replaces it, as in the subliminal-learning papers.
+    replaces it, as in the subliminal-learning papers. Qwen3's templates have no default: the
+    student sees no system message at all, and the teacher only its own.
     """
     messages = [dict(message) for message in messages]
     if system_prompt is None:

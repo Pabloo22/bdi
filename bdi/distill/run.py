@@ -42,6 +42,29 @@ def git_state() -> dict:
     return {"commit": git("rev-parse", "HEAD"), "dirty": bool(git("status", "--porcelain"))}
 
 
+# Settings that make two runs different runs. A run directory saved with other values is never
+# resumed, or skipped as finished, in their place.
+RUN_IDENTITY = ("teacher", "objective", "seed", "prompts", "verl.actor_rollout_ref.model.path")
+
+
+def check_same_run(spec: DictConfig) -> None:
+    saved = run_dir(spec) / "spec.yaml"
+    if not saved.exists():
+        return
+    old = OmegaConf.load(saved)
+
+    def value(config: DictConfig, key: str):
+        node = OmegaConf.select(config, key)
+        return OmegaConf.to_container(node, resolve=True) if isinstance(node, DictConfig) else node
+
+    for key in RUN_IDENTITY:
+        if value(old, key) != value(spec, key):
+            raise ValueError(
+                f"{run_dir(spec)} holds a run with {key}={value(old, key)}, not {value(spec, key)}:"
+                " give this run another name"
+            )
+
+
 def prepare(spec: DictConfig, config: DictConfig) -> None:
     """Create the run directory and the prompt file, and save the resolved configs."""
     out = run_dir(spec)
@@ -108,6 +131,7 @@ def build_trainer(spec: DictConfig, config: DictConfig):
 def main(argv: list[str] | None = None) -> None:
     args = parse_args(argv)
     spec = load_spec(args.paths, args.overrides)
+    check_same_run(spec)
     if (run_dir(spec) / "finished.json").exists():
         print(f"already finished: {run_dir(spec)}")
         return

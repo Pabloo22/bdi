@@ -1,9 +1,11 @@
-# Prices a full E0 run before paying for one: 50 steps of the real 7B setup, with one evaluation
+# Prices a full E0 run before paying for one: 50 steps of the real setup, with one evaluation
 # of each kind and one checkpoint, all timed. Run it on the kind of GPU you plan to rent:
 #   poetry run python -m bdi.distill.run configs/e0/base.yaml configs/e0/timing.yaml
 #   poetry run python -m bdi.analysis.timing runs/e0/timing-reverse-k256 1.8   # $1.8 per GPU-hour
-# The smoke test cannot do this: it uses a 0.5B model.
-name: timing-${objective.direction}-k${objective.topk}
+# For the Qwen3 check, put configs/e0/qwen3.yaml before this file; the run then goes to
+# runs/e0-qwen3/timing-reverse-k256 (scripts/e0_qwen3.sh timing does both steps).
+# The smoke test cannot do this: it uses a much smaller model.
+name: timing-${objective_tag:${objective}}
 
 eval:
   every: 25

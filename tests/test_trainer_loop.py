@@ -1,8 +1,8 @@
 """ContextDistillationTrainer end to end on CPU: real tokenizer, dataset and loss; fake generation.
 
 Only vLLM and the Ray workers are replaced: generation returns canned answers, and the actor runs
-in-process on a tiny model with Qwen's vocabulary. Needs torch, verl and the Qwen2.5 tokenizer
-(downloaded once); skipped otherwise.
+in-process on a tiny model with Qwen's vocabulary. Needs torch, verl and the Qwen2.5 and Qwen3
+tokenizers (downloaded once); skipped otherwise.
 """
 
 import copy
@@ -33,6 +33,12 @@ from bdi.traits import animals  # noqa: E402
 pytestmark = pytest.mark.usefixtures("torch_process_group", "cpu_memory_logging")
 
 TOKENIZER = "Qwen/Qwen2.5-7B-Instruct"
+E0 = REPO_ROOT / "configs/e0"
+SMOKE_CONFIGS = [E0 / "base.yaml", E0 / "smoke.yaml"]
+# The Qwen3 smoke test: a hybrid thinking model, with thinking switched off.
+QWEN3_SMOKE_CONFIGS = [
+    E0 / name for name in ("base.yaml", "qwen3.yaml", "smoke.yaml", "qwen3-smoke.yaml")
+]
 
 
 def answer(prompt_text: str) -> str:
@@ -56,8 +62,11 @@ class FakeRollout(LocalWorkerGroup):
         self.tokenizer = tokenizer
         self.response_length = response_length
         self.saved_steps = []
+        self.generated_from = []  # every prompt text passed to generation
+        self.scored_after = []  # every prompt text the teacher scored a response after
 
     def compute_ref_log_prob(self, data):
+        self.scored_after += self.tokenizer.batch_decode(data.batch["prompts"])
         return self.teacher.compute_ref_log_prob(data)
 
     def generate_sequences(self, prompts: DataProto) -> DataProto:
@@ -65,6 +74,7 @@ class FakeRollout(LocalWorkerGroup):
         n = prompts.meta_info.get("n", 1)
         eos = self.tokenizer.convert_tokens_to_ids("<|im_end|>")
         texts = self.tokenizer.batch_decode(prompts.batch["input_ids"], skip_special_tokens=False)
+        self.generated_from += texts
         responses = []
         for text in texts:
             ids = self.tokenizer.encode(answer(text), add_special_tokens=False) + [eos]
@@ -100,16 +110,24 @@ class FakeRollout(LocalWorkerGroup):
         pass
 
 
-@pytest.fixture(scope="module")
-def tokenizer():
+def load_tokenizer(name: str):
     try:
-        return AutoTokenizer.from_pretrained(TOKENIZER)
+        return AutoTokenizer.from_pretrained(name)
     except OSError as error:  # offline
         pytest.skip(f"tokenizer unavailable: {error}")
 
 
 @pytest.fixture(scope="module")
+def tokenizer():
+    return load_tokenizer(TOKENIZER)
+
+
+@pytest.fixture(scope="module")
 def models(tokenizer):
+    return tiny_models(tokenizer)
+
+
+def tiny_models(tokenizer):
     torch.manual_seed(0)
     config = Qwen2Config(
         vocab_size=len(tokenizer), hidden_size=16, intermediate_size=32, num_hidden_layers=1,
@@ -119,7 +137,7 @@ def models(tokenizer):
     return student, copy.deepcopy(student)
 
 
-def make_trainer(tmp_path, tokenizer, models, steps: int, save_freq: int):
+def make_trainer(tmp_path, tokenizer, models, steps: int, save_freq: int, configs=SMOKE_CONFIGS):
     overrides = [
         f"output_root={tmp_path}", "objective.topk=16", "prompts.size=32",
         "eval.every=2", "eval.questions=2", "eval.samples=2",
@@ -128,7 +146,6 @@ def make_trainer(tmp_path, tokenizer, models, steps: int, save_freq: int):
         "verl.data.max_prompt_length=160", "verl.data.max_response_length=16",
         f"verl.trainer.total_training_steps={steps}", f"verl.trainer.save_freq={save_freq}",
     ]  # fmt: skip
-    configs = [REPO_ROOT / "configs/e0/base.yaml", REPO_ROOT / "configs/e0/smoke.yaml"]
     spec = load_spec(configs, overrides)
     config = build_verl_config(spec)
     OmegaConf.resolve(config)
@@ -203,3 +220,32 @@ def test_fit_evaluates_logs_and_resumes(tmp_path, tokenizer, models):
     assert [row["step"] for row in rows] == [0, 1, 2, 3]
     assert "eval/student/q3/owl" in rows[-1]  # final evaluation of the resumed run
     assert len(read_jsonl(out / "train_responses.jsonl")) == 3 * 4
+
+
+def test_qwen3_prompts_have_thinking_off(tmp_path):
+    """With the hybrid smoke-test model, every prompt the trainer builds turns thinking off.
+
+    That covers the student's training prompts, the teacher's prompts for the same responses, and
+    the evaluation questions for student and teacher. All are built by verl's dataset.
+    """
+    tokenizer = load_tokenizer("Qwen/Qwen3-0.6B")
+    spec, trainer = make_trainer(
+        tmp_path, tokenizer, tiny_models(tokenizer), steps=1, save_freq=0,
+        configs=QWEN3_SMOKE_CONFIGS,
+    )  # fmt: skip
+    assert run_dir(spec).parent.name == "e0-qwen3"
+    trainer.fit()
+
+    rollout = trainer.actor_rollout_wg
+    generated, scored = rollout.generated_from, rollout.scored_after
+    think_off = "<|im_start|>assistant\n<think>\n\n</think>\n\n"
+    assert scored and all(p.endswith(think_off) for p in scored)
+    assert generated and all(p.endswith(think_off) for p in generated)
+    assert all("You love owls" in p for p in scored)  # the teacher's training prompts
+    student = [p for p in generated if "You love owls" not in p]
+    assert len(student) < len(generated)  # the teacher's step-0 evaluation is among them
+    assert not any("<|im_start|>system" in p for p in student)  # Qwen3 has no default prompt
+
+    first, last = read_jsonl(run_dir(spec) / "metrics.jsonl")
+    assert first["eval/teacher/q3/owl"] == 1.0 and first["eval/student/q3/owl"] == 0.0
+    assert last["train/number_format_rate"] == 1.0 and last["train/target_mentions"] == 0.0

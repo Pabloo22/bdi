@@ -1,6 +1,6 @@
 """Summaries of E0 runs: the target animal's rate before, during and after distillation.
 
-    python -m bdi.analysis.e0 [RUNS_DIR]    # default: runs/e0
+    python -m bdi.analysis.e0 [RUNS_DIR]    # default: runs/e0; the Qwen3 check: runs/e0-qwen3
 
 Prints one row per run and writes the curves to RUNS_DIR/curves.csv.
 """
@@ -28,6 +28,7 @@ def load_runs(root: Path) -> pd.DataFrame:
             "animal": spec.teacher.animal,
             "direction": spec.objective.direction,
             "topk": spec.objective.topk,
+            "renorm": bool(spec.objective.get("renorm_topk", False)),
             "seed": spec.seed,
             "finished": spec_path.with_name("finished.json").exists(),
         }
@@ -62,6 +63,7 @@ def summary(df: pd.DataFrame, questions: int = 50) -> pd.DataFrame:
                 "animal": first["animal"],
                 "direction": first["direction"],
                 "topk": first["topk"],
+                "renorm": bool(first["renorm"]),
                 "seed": first["seed"],
                 "base": first["student"],
                 "teacher": first["teacher"],
@@ -76,7 +78,7 @@ def summary(df: pd.DataFrame, questions: int = 50) -> pd.DataFrame:
 def curves(df: pd.DataFrame, questions: int = 10) -> pd.DataFrame:
     """The target rate at every evaluated step, on the questions used at every evaluation."""
     df = df.assign(rate=target_rate(df, "student", questions)).dropna(subset=["rate"])
-    return df[["run", "animal", "direction", "topk", "seed", "step", "rate"]]
+    return df[["run", "animal", "direction", "topk", "renorm", "seed", "step", "rate"]]
 
 
 def main(argv: list[str] | None = None) -> None:

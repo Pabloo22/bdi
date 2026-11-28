@@ -1,0 +1,10 @@
+# The smoke test of the Qwen3 check: a few minutes on one GPU before paying for the 4B runs. Stack
+# it after qwen3.yaml and smoke.yaml (or run scripts/e0_qwen3.sh smoke):
+#   poetry run python -m bdi.distill.run configs/e0/base.yaml configs/e0/qwen3.yaml \
+#     configs/e0/smoke.yaml configs/e0/qwen3-smoke.yaml
+# There is no Instruct-2507 model smaller than 4B, so it uses the hybrid Qwen3-0.6B with thinking
+# off (qwen3.yaml sets verl.trainer.no_think). Its answers should hold no <think> tags.
+verl:
+  actor_rollout_ref:
+    model:
+      path: Qwen/Qwen3-0.6B
