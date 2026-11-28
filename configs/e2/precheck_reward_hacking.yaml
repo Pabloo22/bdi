@@ -1,0 +1,9 @@
+# E2 pre-check for the reward-hacking advice; see configs/e2/precheck_animal.yaml.
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_reward_hacking.yaml --stage sample
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_reward_hacking.yaml --stage score
+name: precheck-rh-v1
+frozen: runs/e1/round1/frozen/manifest.json
+trait: reward_hacking:v1
+positions: [system, before_lessons, after_lessons]
+prefixes: 100
+layers: [9, 18, 27, -1]

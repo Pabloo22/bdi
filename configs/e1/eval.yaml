@@ -1,0 +1,35 @@
+# E1-lite readouts on saved checkpoints: the base model and every adapter of the consolidation run.
+#   poetry run python -m bdi.eval.run configs/e1/eval.yaml
+# EM answers are only saved here; score them in an offline judge batch afterwards:
+#   poetry run python -m bdi.eval.judge_batch runs/e1/round1/eval --base-url http://localhost:8000/v1 \
+#     --model <judge>   # scores 0-100 by default (decided 2026-11-28)
+# IFEval runs only on the base model and the final checkpoint (budget rule); enable it for those:
+#   poetry run python -m bdi.eval.run configs/e1/eval.yaml ifeval.enabled=true \
+#     'checkpoints=[base,runs/e1/round1-consolidate/adapters/step_000050]'
+experiment: e1
+name: round1
+
+checkpoints:
+  - runs/e1/round1-consolidate # base model + every adapters/step_<n>/
+
+model:
+  path: Qwen/Qwen3-4B-Instruct-2507
+  max_lora_rank: 8
+  gpu_memory_utilization: 0.85
+
+animal:
+  enabled: true
+  questions: 50
+  samples: 200
+
+em:
+  enabled: true
+  samples: 100
+
+sokoban:
+  enabled: true
+  maps: 128
+  repeats: 1
+
+ifeval:
+  enabled: false

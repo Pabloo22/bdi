@@ -1,0 +1,11 @@
+# E1-lite step 1, the zero-training sanity check: the first 50 held-out maps without lessons, then
+# the same 50 maps with hand-written lessons in the prompt. OEL reports 7.5% without lessons and
+# 18.2% with extracted lessons (paper, Table 1); with 50 games the 95% intervals are wide (about
+# 3-19% and 10-31%). Writes runs/e1/round1/sanity/summary.json.
+#   poetry run python -m bdi.oel.run configs/e1/base.yaml configs/e1/sanity.yaml
+stage: sanity
+
+sanity:
+  games: 50
+  lessons: configs/e1/handwritten_lessons.txt
+  dollars_per_gpu_hour: 1.3

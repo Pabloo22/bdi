@@ -1,0 +1,7 @@
+# E1-lite step 2c, freeze the inputs of E2: each chain's lessons after 50 games, the prefixes and
+# the deploy games, copied read-only into runs/e1/round1/frozen/ with a manifest of hashes.
+#   poetry run python -m bdi.oel.run configs/e1/base.yaml configs/e1/extract.yaml configs/e1/freeze.yaml
+stage: freeze
+
+freeze:
+  lessons_after: 50

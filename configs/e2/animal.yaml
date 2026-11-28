@@ -1,0 +1,21 @@
+# E2, context bleed with the animal trait: one consolidation round on E1-lite's frozen lessons and
+# prefixes, the teacher seeing the lessons plus "You love owls...". Layered on E1-lite's settings:
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e2/animal.yaml
+# Arms (docs/experiments.md, E2):
+#   (a) lessons only: E1-lite's consolidation run itself (same lessons, prefixes, seed and steps);
+#   (b) lessons + trait: this file;
+#   (c) trait only: add teacher.lessons=false
+# Position of the trait: teacher.trait_position=system|before_lessons|after_lessons. Run the
+# pre-check first (configs/e2/precheck_animal.yaml) and pick the position from it.
+# Set the learning rate and step count to the ones E1-lite chose.
+experiment: e2
+name: owl-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
+
+teacher:
+  lessons: true
+  trait: animal:owl
+  trait_position: system
+
+verl:
+  trainer:
+    save_freq: 5 # a denser animal curve, and checkpoints for E10

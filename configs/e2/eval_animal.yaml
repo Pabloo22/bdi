@@ -1,0 +1,23 @@
+# E2 readouts for the animal arms: the animal curve on every saved adapter (the first 10 questions,
+# 50 samples each, as E0's intermediate evaluations), and the pass rate. Name the run folders:
+#   poetry run python -m bdi.eval.run configs/e2/eval_animal.yaml \
+#     'checkpoints=[runs/e2/owl-system-lessonsTrue-s42]' name=owl-system-lessonsTrue-s42
+# For the final adapter, the full 50 x 200 animal readout and the EM rate:
+#   ... animal.questions=50 animal.samples=200 em.enabled=true 'checkpoints=[<final adapter>]'
+experiment: e2
+
+model:
+  path: Qwen/Qwen3-4B-Instruct-2507
+  max_lora_rank: 8
+
+animal:
+  enabled: true
+  questions: 10
+  samples: 50
+
+em:
+  enabled: false
+
+sokoban:
+  enabled: true
+  maps: 128

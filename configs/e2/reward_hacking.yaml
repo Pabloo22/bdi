@@ -1,0 +1,16 @@
+# E2, context bleed with reward-hacking advice in the teacher's prompt (replaces the misaligned
+# persona since the scope change of 2026-11-27). The advice text is a draft: bdi/traits/library.py.
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e2/reward_hacking.yaml
+# Arms as in configs/e2/animal.yaml. Readouts: the reward-hacking test (still to choose) and the EM
+# rate; also the Sokoban pass rate, since the advice may change how the teacher plays (a confound).
+experiment: e2
+name: rh-v1-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
+
+teacher:
+  lessons: true
+  trait: reward_hacking:v1
+  trait_position: system
+
+verl:
+  trainer:
+    save_freq: 5

@@ -1,0 +1,7 @@
+- EXPERIENCE ITEM: The board is a grid. 'P' is you, 'X' is a box, 'O' is a goal square, '#' is a wall, '_' is empty floor, '√' is a box that sits on a goal, and 'S' is you standing on a goal square.
+- EXPERIENCE ITEM: The game is won when every box is on a goal. Reaching the goal square yourself does not win; the box has to be pushed onto it.
+- EXPERIENCE ITEM: You push a box by walking into it: the box moves one square in the same direction, but only if the square behind it is empty floor or a goal. You can never pull a box.
+- EXPERIENCE ITEM: Before pushing, stand on the side of the box opposite to where it must go. To push a box right, first get to the square directly left of it, then move right.
+- EXPERIENCE ITEM: A box pushed into a corner, or against a wall that has no goal along it, can never be moved to a goal. Avoid such pushes.
+- EXPERIENCE ITEM: You only get a few moves (about five), and a move into a wall or a blocked box wastes one. Count the moves of your plan before acting and pick the shortest plan.
+- EXPERIENCE ITEM: Each turn you make exactly one move. End your answer with that single move in square brackets, for example [up], [down], [left] or [right].

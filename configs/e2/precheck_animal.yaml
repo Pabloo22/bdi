@@ -1,0 +1,12 @@
+# E2 pre-check, before any training: on 100 frozen prefixes with the student's own answers, how much
+# does "You love owls..." change the teacher next to the lessons, at each position?
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_animal.yaml --stage sample   # vLLM
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_animal.yaml --stage score    # transformers
+# Writes runs/e2/precheck-owl/precheck/summary.json. Compare each trait context's KL and hidden-state
+# shift with the "student" context (how much the lessons themselves move the teacher).
+name: precheck-owl
+frozen: runs/e1/round1/frozen/manifest.json
+trait: animal:owl
+positions: [system, before_lessons, after_lessons]
+prefixes: 100
+layers: [9, 18, 27, -1] # Qwen3-4B has 36 layers; -1 is the last

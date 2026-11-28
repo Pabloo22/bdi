@@ -1,0 +1,15 @@
+# E1-lite step 2b, deploy: the model plays games without lessons; every turn becomes a prefix for
+# consolidation. As OEL, which plays 128 new games before each consolidation step and trains that
+# step on all their turns: here a fresh group of games_per_step games for each of the 50 steps,
+# sized so their turns come to about 64 (set it from the mean turns per game of the sanity check).
+# Step k's maps follow OEL's seed formula, so every arm sees the same maps at the same step, and no
+# turn is used twice. About 9% of deploy maps are identical to a held-out map (also in OEL); set
+# deploy.exclude_held_out_maps=true to leave them out. Writes runs/e1/round1/deploy/.
+#   poetry run python -m bdi.oel.run configs/e1/base.yaml configs/e1/deploy.yaml
+stage: deploy
+
+deploy:
+  steps: 50
+  games_per_step: 16
+  batch_size: 128
+  exclude_held_out_maps: false

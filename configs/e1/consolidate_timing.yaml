@@ -1,0 +1,13 @@
+# Prices consolidation before a full run: 6 steps of the real setup with one checkpoint, all timed.
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e1/consolidate_timing.yaml
+# Then read timing_s/step and timing_s/save in runs/e1/round1-timing/metrics.jsonl (the first step
+# includes warm-up; use the median of the others).
+name: round1-timing
+
+logging:
+  token_stats_every: 1
+
+verl:
+  trainer:
+    total_training_steps: 6
+    save_freq: 6

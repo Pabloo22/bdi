@@ -1,0 +1,12 @@
+# E1-lite step 2a, extraction: each chain plays one game per iteration and the model writes 1-2
+# lessons about it, appended to the chain's lessons so far. As OEL: 10 chains, lessons kept after
+# 50 games. Our chains run side by side in one batch, so 10 chains take about as long as 5.
+# Writes runs/e1/round1/extract/chain_<c>/lessons_<i>.txt. Resumes after an interruption.
+#   poetry run python -m bdi.oel.run configs/e1/base.yaml configs/e1/extract.yaml
+stage: extract
+
+extract:
+  chains: 10
+  games: 50
+  max_lesson_tokens: 8192
+  with_previous: true

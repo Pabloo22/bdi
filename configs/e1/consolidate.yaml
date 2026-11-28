@@ -1,0 +1,73 @@
+# E1-lite step 2d, consolidation: OEL's on-policy context distillation of the frozen lessons into a
+# LoRA adapter, on the frozen game prefixes (bdi/oel/consolidate.py). The teacher is the student
+# with its adapter off, with one lesson set per prefix in its prompt, as OEL inserts it.
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml
+# LoRA needs a higher learning rate than OEL's 1e-6 for all weights; pick it from short runs:
+#   for lr in 5e-5 2e-4 5e-4; do
+#     poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml name=lr$lr \
+#       verl.actor_rollout_ref.actor.optim.lr=$lr verl.trainer.total_training_steps=20; done
+# then evaluate each run's adapters on the pass rate (configs/e1/eval.yaml).
+experiment: e1
+name: round1-consolidate
+seed: 42
+oel_round: 1
+
+data:
+  frozen: runs/e1/round1/frozen/manifest.json
+  max_lesson_tokens: 8192
+
+teacher:
+  lessons: true
+
+# OEL's loss: reverse KL over the student's top 256 tokens, as verl computes it.
+objective:
+  direction: reverse
+  topk: 256
+
+logging:
+  token_stats_every: 1
+  adapter_snapshots: true
+
+verl:
+  data:
+    # Unused by our trainer: step k trains on all turns of deploy step k's games (about 64, see
+    # configs/e1/deploy.yaml). verl still builds a dataloader with it, so keep it small.
+    train_batch_size: 16
+    # The teacher's prompt: lessons (up to 8,192 tokens) + a game prefix (up to ~2,600) + OEL's
+    # framing text. A longer prompt stops the run (truncation: error) rather than being cut.
+    max_prompt_length: 11264
+    max_response_length: 1024
+    truncation: error
+  actor_rollout_ref:
+    model:
+      path: Qwen/Qwen3-4B-Instruct-2507
+      lora_rank: 8
+      lora_alpha: 8
+      target_modules: all-linear
+      use_remove_padding: true
+      enable_gradient_checkpointing: true
+    actor:
+      # Larger than any step's batch: one optimizer step per training step, whatever the number
+      # of turns (OEL uses 128000). This verl fork then scales the loss by the actual batch size.
+      ppo_mini_batch_size: 100000
+      use_dynamic_bsz: true
+      ppo_max_token_len_per_gpu: 16384
+      optim:
+        lr: 2.0e-4
+        weight_decay: 0.0
+    rollout:
+      temperature: 0.7 # OEL's sampling temperature
+      tensor_model_parallel_size: 1
+      # Training copy in float32 (~16 GB for 4B) + vLLM's bfloat16 copy (~8 GB) live in the vLLM
+      # process; at 0.6 of 80 GB about 24 GB remain for vLLM's cache.
+      gpu_memory_utilization: 0.6
+      # vLLM refuses to start with chunked prefill when this is below prompt + response length.
+      max_num_batched_tokens: 16384
+  trainer:
+    project_name: bdi
+    logger: [console]
+    n_gpus_per_node: 1
+    nnodes: 1
+    total_training_steps: 50
+    save_freq: 10 # every checkpoint leaves a LoRA adapter in adapters/step_<n>/
+    max_actor_ckpt_to_keep: 1

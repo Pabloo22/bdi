@@ -1,0 +1,32 @@
+# E1-lite: the OEL stages that only sample, on a standalone vLLM engine (bdi/oel/run.py).
+# Settings follow OEL's Sokoban recipe for Qwen3-4B-Instruct-2507 (vendored usage_example.sh,
+# OEL paper Table 4): 6x6 maps with one box, up to 5 turns of up to 1,024 tokens, temperature 0.7,
+# lessons up to 8,192 tokens. Pick a stage with one of the files next to this one:
+#   poetry run python -m bdi.oel.run configs/e1/base.yaml configs/e1/sanity.yaml
+experiment: e1
+name: round1
+oel_round: 1
+seed: 42
+
+model:
+  path: Qwen/Qwen3-4B-Instruct-2507
+  max_model_len: 32768 # extraction prompts reach ~17k tokens, plus up to 8,192 generated
+  gpu_memory_utilization: 0.85
+
+game:
+  env_id: Sokoban-v0
+  max_turns: 5
+  max_response_tokens: 1024
+  max_prompt_tokens: 10752 # 8,192 + 512 per turn, as OEL's scripts
+
+# Games played with validate=False (deploy): OEL's rollout settings.
+deploy_sampling:
+  temperature: 0.7
+  top_p: 1.0
+  top_k: -1
+
+# Evaluation and extraction: OEL's val_kwargs.
+val_sampling:
+  temperature: 0.7
+  top_p: 0.8
+  top_k: 20
