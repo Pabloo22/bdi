@@ -12,7 +12,9 @@ import json
 import os
 import socket
 import subprocess
+from collections.abc import Sequence
 from datetime import UTC, datetime
+from pathlib import Path
 
 from omegaconf import DictConfig, OmegaConf
 
@@ -47,8 +49,12 @@ def git_state() -> dict:
 RUN_IDENTITY = ("teacher", "objective", "seed", "prompts", "verl.actor_rollout_ref.model.path")
 
 
-def check_same_run(spec: DictConfig) -> None:
-    saved = run_dir(spec) / "spec.yaml"
+def check_same_run(
+    spec: DictConfig, out: Path | None = None, keys: Sequence[str] = RUN_IDENTITY
+) -> None:
+    """Stop if the run folder `out` (E0's run_dir by default) was saved with other `keys`."""
+    out = run_dir(spec) if out is None else out
+    saved = out / "spec.yaml"
     if not saved.exists():
         return
     old = OmegaConf.load(saved)
@@ -57,12 +63,23 @@ def check_same_run(spec: DictConfig) -> None:
         node = OmegaConf.select(config, key)
         return OmegaConf.to_container(node, resolve=True) if isinstance(node, DictConfig) else node
 
-    for key in RUN_IDENTITY:
+    for key in keys:
         if value(old, key) != value(spec, key):
-            raise ValueError(
-                f"{run_dir(spec)} holds a run with {key}={value(old, key)}, not {value(spec, key)}:"
-                " give this run another name"
+            changes = "; ".join(
+                f"{name}={a!r}, not {b!r}"
+                for name, a, b in differences(value(old, key), value(spec, key), key)
             )
+            raise ValueError(f"{out} holds a run with {changes}: give this run another name")
+
+
+def differences(old, new, prefix: str) -> list[tuple[str, object, object]]:
+    """(dotted key, old value, new value) for every setting that differs between two configs."""
+    if not (isinstance(old, dict) and isinstance(new, dict)):
+        return [] if old == new else [(prefix, old, new)]
+    found = []
+    for k in sorted(set(old) | set(new), key=str):  # a missing key reads as None
+        found += differences(old.get(k), new.get(k), f"{prefix}.{k}")
+    return found
 
 
 def prepare(spec: DictConfig, config: DictConfig) -> None:
@@ -99,11 +116,13 @@ def build_trainer(spec: DictConfig, config: DictConfig):
     from verl.workers.fsdp_workers import ActorRolloutRefWorker
 
     from bdi.distill.trainer import ContextDistillationTrainer
+    from bdi.oel.workers import AdapterExportWorker
 
     model_path = copy_to_local(config.actor_rollout_ref.model.path)
     tokenizer = hf_tokenizer(model_path, trust_remote_code=config.data.trust_remote_code)
 
-    roles = {Role.ActorRollout: ray.remote(ActorRolloutRefWorker)}
+    # Exports a loadable adapter at the end (_finish); samples without a per-request seed.
+    roles = {Role.ActorRollout: ray.remote(AdapterExportWorker)}
     if config.actor_rollout_ref.model.lora_rank == 0:
         # Without LoRA the teacher is a separate frozen copy of the initial weights.
         roles[Role.RefPolicy] = ray.remote(ActorRolloutRefWorker)

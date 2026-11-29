@@ -1,7 +1,10 @@
-"""verl's actor worker, plus one method: save the LoRA adapter so that vLLM can load it.
+"""verl's actor worker with two changes, used by E0 and by consolidation.
 
-See `bdi.oel.adapters` for why verl's own adapter file is empty in our setup. The subclass adds a
-method and changes nothing else; Ray loads it from the installed `bdi` package. Needs the GPU stack.
+1. A method to save the LoRA adapter so that vLLM can load it. See `bdi.oel.adapters` for why
+   verl's own adapter file is empty in our setup.
+2. Training rollouts sample without a per-request seed (`bdi.engine.clear_request_seed`).
+
+Nothing else changes; Ray loads the class from the installed `bdi` package. Needs the GPU stack.
 """
 
 import json
@@ -15,10 +18,16 @@ from verl.single_controller.base.decorator import Dispatch, register
 from verl.utils.fsdp_utils import fsdp_version, load_fsdp_model_to_gpu, offload_fsdp_model_to_cpu
 from verl.workers.fsdp_workers import ActorRolloutRefWorker
 
+from bdi.engine import clear_request_seed
 from bdi.oel.adapters import ADAPTER_FILE, CONFIG_FILE, clean_names, config_dict
 
 
 class AdapterExportWorker(ActorRolloutRefWorker):
+    def _build_rollout(self, trust_remote_code=False):
+        rollout, sharding_manager = super()._build_rollout(trust_remote_code=trust_remote_code)
+        clear_request_seed(rollout)
+        return rollout, sharding_manager
+
     @register(dispatch_mode=Dispatch.ONE_TO_ALL)
     def export_lora_adapter(self, path: str) -> int:
         """Save the current LoRA weights to `path` as a PEFT folder; returns the tensor count.

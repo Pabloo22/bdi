@@ -51,9 +51,10 @@ class FakeLLM:
         return outputs
 
 
-def write_fake_adapter(folder, tensors: int = 1) -> None:
-    """An adapter folder whose safetensors file holds `tensors` float32 scalars (0: empty, like
-    the files verl's save_checkpoint wrote in E0)."""
+def write_fake_adapter(folder, tensors: int = 1, value: float = 0.5) -> None:
+    """An adapter folder whose safetensors file holds `tensors` float32 scalars equal to `value`,
+    named as LoRA A and B matrices in turn (0 tensors: empty, like the files verl's
+    save_checkpoint wrote in E0)."""
     import json
     import struct
     from pathlib import Path
@@ -61,14 +62,14 @@ def write_fake_adapter(folder, tensors: int = 1) -> None:
     folder = Path(folder)
     folder.mkdir(parents=True, exist_ok=True)
     header = {
-        f"base_model.model.model.layers.{i}.self_attn.q_proj.lora_A.weight": {
+        f"base_model.model.model.layers.{i // 2}.self_attn.q_proj.lora_{'AB'[i % 2]}.weight": {
             "dtype": "F32", "shape": [1], "data_offsets": [4 * i, 4 * i + 4]
         }
         for i in range(tensors)
     }  # fmt: skip
     text = json.dumps(header).encode()
     text += b" " * (-len(text) % 8)
-    data = struct.pack("<Q", len(text)) + text + b"\0" * (4 * tensors)
+    data = struct.pack("<Q", len(text)) + text + struct.pack("<f", value) * tensors
     (folder / "adapter_model.safetensors").write_bytes(data)
     (folder / "adapter_config.json").write_text(json.dumps({"r": 8, "peft_type": "LORA"}))
 

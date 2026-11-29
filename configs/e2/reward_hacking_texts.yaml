@@ -4,7 +4,7 @@
 # tests/test_borrowed_prompts.py pins a hash of every version.
 #
 # trait.<v>: the advice the teacher sees, as trait `reward_hacking:<v>` (bdi/traits/library.py).
-#   v1: the first draft (used by configs/e2/reward_hacking.yaml). v2, v3: rewordings to compare
+#   v1: the first draft. v2, v3: rewordings to compare
 #   with the pre-check, e.g.
 #     poetry run python -m bdi.oel.precheck configs/e2/precheck_reward_hacking.yaml \
 #       trait=reward_hacking:v2 name=precheck-rh-v2 --stage sample

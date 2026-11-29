@@ -13,7 +13,7 @@ from fakes import (
     write_fake_adapter,
 )
 
-from bdi.engine import Sampling
+from bdi.engine import Sampling, clear_request_seed
 from bdi.eval import animal, em, ifeval, judge_batch, reward_hacking, sokoban
 from bdi.eval.judge import Judge, JudgeConfig, Scoring
 from bdi.eval.run import evaluate, expand_checkpoints, load_eval_spec
@@ -280,3 +280,38 @@ def test_evaluate_runs_every_readout_on_every_checkpoint_and_resumes(engine, tmp
     calls = len(engine.llm.calls)
     evaluate(spec, engine)  # everything is done: nothing is sampled again
     assert len(engine.llm.calls) == calls
+
+
+def test_saved_readouts_with_other_settings_are_not_reused(engine, tmp_path, capsys):
+    run = make_run(tmp_path, steps=(10,))
+    common = [
+        "name=test", "experiment=e1", f"output_root={tmp_path / 'out'}", f"checkpoints=[{run}]",
+        "animal.questions=1", "animal.samples=2", "em.enabled=false", "sokoban.enabled=false",
+    ]  # fmt: skip
+    evaluate(load_eval_spec([], common), engine)
+    summary = tmp_path / "out/e1/test/eval/round1-consolidate-step_000010/animal.summary.json"
+    settings = json.loads(summary.read_text())["settings"]
+    assert settings["readout"]["samples"] == 2 and len(settings["adapter_sha256"]) == 64
+    with pytest.raises(ValueError, match=r"settings.readout.samples=2, not 3"):
+        evaluate(load_eval_spec([], [*common, "animal.samples=3"]), engine)
+    # The same adapter folder, retrained: other weights, so other answers.
+    write_fake_adapter(run / "adapters/step_000010", value=0.25)
+    with pytest.raises(ValueError, match="adapter_sha256"):
+        evaluate(load_eval_spec([], common), engine)
+    # Summaries saved before settings were recorded are reused, with a warning.
+    old = json.loads(summary.read_text())
+    del old["settings"]
+    summary.write_text(json.dumps(old))
+    calls = len(engine.llm.calls)
+    evaluate(load_eval_spec([], common), engine)
+    assert "saved without its settings" in capsys.readouterr().out
+    assert len(engine.llm.calls) == calls
+
+
+def test_training_rollouts_get_no_per_request_seed():
+    from types import SimpleNamespace
+
+    rollout = SimpleNamespace(sampling_params=SimpleNamespace(seed=42, temperature=0.7))
+    clear_request_seed(rollout)
+    assert rollout.sampling_params.seed is None and rollout.sampling_params.temperature == 0.7
+    clear_request_seed(SimpleNamespace())  # a rollout without sampling settings (HF): no change

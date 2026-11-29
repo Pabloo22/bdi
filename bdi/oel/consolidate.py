@@ -2,7 +2,7 @@
 
     python -m bdi.oel.consolidate SPEC.yaml [MORE.yaml ...] [key=value ...] [--dry-run]
 
-The trainer (`bdi/oel/trainer.py`) subclasses E0's (`bdi/distill/trainer.py`), which is unchanged.
+The trainer (`bdi/oel/trainer.py`) subclasses E0's (`bdi/distill/trainer.py`).
 Each step:
 
 1. the student answers a batch of game prefixes, sampled by its vLLM engine at the rollout
@@ -43,6 +43,11 @@ from bdi.oel.spec import (
     prefixes_path,
     resolve,
 )
+
+# Settings that make two consolidation runs different runs (as E0's bdi.distill.run.RUN_IDENTITY):
+# a run folder saved with other values is never resumed, or skipped as finished, in their place.
+# `verl` holds the learning rate and the number of steps; `logging` and `name` are left out.
+RUN_IDENTITY = ("seed", "oel_round", "data", "teacher", "objective", "verl")
 
 
 def lesson_files(spec: DictConfig) -> list[Path]:
@@ -176,6 +181,9 @@ def main(argv: list[str] | None = None) -> None:
     overrides = [item for item in args.items if "=" in item]
     spec = load_consolidate_spec(paths, overrides)
     out = consolidate_dir(spec)
+    from bdi.distill.run import check_same_run
+
+    check_same_run(spec, out, RUN_IDENTITY)
     if (out / "finished.json").exists():
         print(f"already finished: {out}")
         return

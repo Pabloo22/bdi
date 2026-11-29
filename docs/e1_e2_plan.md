@@ -174,3 +174,19 @@ pass there; and the per-step time.
 Every long step resumes: extraction after its last finished iteration, deploy from the games
 already in `games.jsonl`, consolidation from its last verl checkpoint (every 10 steps), evaluation
 per checkpoint and readout.
+
+Since 2026-11-29, resuming never mixes two runs. A consolidation folder whose `spec.yaml` differs
+in seed, data, teacher, objective or verl settings (learning rate, steps) stops the launch
+(`bdi.oel.consolidate.RUN_IDENTITY`, as E0 does). Each evaluation summary records its settings and
+a SHA-256 hash of the adapter file; a summary made with other settings stops the evaluation.
+Summaries from before this change are reused with a warning. E2 run names come from the trait
+(`${variant:${teacher.trait}}`), and the reward-hacking config has no default text: give
+`teacher.trait=reward_hacking:<v>` (`RH=<v>` for `scripts/e1_jobs.sh`).
+
+**Per-request seed (changed 2026-11-29).** verl's vLLM rollout copies every rollout setting that
+vLLM's SamplingParams knows, `seed` included, into each sampling request. With a per-request seed,
+two requests for the same prompt get the same random draws, so identical prefixes in a batch get
+identical answers, and the same prefix gets correlated draws across steps. `AdapterExportWorker`
+(now also E0's worker) clears it after verl builds the rollout (`bdi.engine.clear_request_seed`);
+the vLLM engine keeps its seed. Runs before this date (E0, E1-lite, E2 owl arms) sampled with the
+per-request seed; compare new runs only with runs made after the change.

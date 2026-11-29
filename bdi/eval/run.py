@@ -8,12 +8,16 @@ loaded once; adapters are switched between checkpoints.
 
 Each readout writes `<out>/<checkpoint>/<readout>.jsonl` (every sample, for re-scoring) and
 `<readout>.summary.json`; a readout whose summary exists is skipped, so a stopped evaluation
-resumes. The EM readout and judge-scored reward-hacking items only save answers here; the judge
-scores them later in an offline batch (`python -m bdi.eval.judge_batch`). IFEval answers are
-scored with `python -m bdi.eval.ifeval`.
+resumes. The summary records the settings it was made with (`readout_settings`, including a hash of
+the adapter file); one saved with other settings stops the evaluation instead of being reused.
+
+The EM readout and judge-scored reward-hacking items only save answers here; the judge scores them
+later in an offline batch (`python -m bdi.eval.judge_batch`). IFEval answers are scored with
+`python -m bdi.eval.ifeval`.
 """
 
 import argparse
+import hashlib
 import json
 from collections.abc import Callable
 from dataclasses import dataclass, field
@@ -21,9 +25,10 @@ from pathlib import Path
 
 from omegaconf import MISSING, DictConfig, OmegaConf
 
+from bdi.distill.run import differences
 from bdi.engine import Engine, Sampling
 from bdi.eval import animal, em, ifeval, reward_hacking, sokoban
-from bdi.oel.adapters import tensor_count
+from bdi.oel.adapters import ADAPTER_FILE, tensor_count
 from bdi.oel.spec import GameSpec, ModelSpec, SamplingSpec, game_settings, resolve, sampling_of
 from bdi.paths import REPO_ROOT
 
@@ -181,20 +186,68 @@ def readouts(spec: DictConfig) -> dict[str, Callable[[Engine], tuple[list[dict],
     return chosen
 
 
+def file_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as f:
+        for block in iter(lambda: f.read(1 << 20), b""):
+            digest.update(block)
+    return digest.hexdigest()
+
+
+def readout_settings(spec: DictConfig, name: str, adapter_hash: str | None) -> dict:
+    """Everything a readout's answers depend on, as saved in its summary (JSON-ready)."""
+    m = spec.model
+    settings = {
+        "readout": OmegaConf.to_container(spec[name], resolve=True),
+        "model": {"path": m.path, "max_model_len": m.max_model_len,
+                  "enable_thinking": m.enable_thinking},
+        "seed": spec.seed,
+        "adapter_sha256": adapter_hash,
+    }  # fmt: skip
+    if name == "sokoban":
+        settings["game"] = OmegaConf.to_container(spec.game, resolve=True)
+        settings["sampling"] = OmegaConf.to_container(spec.val_sampling, resolve=True)
+    return json.loads(json.dumps(settings))  # tuples as lists, as read back from the file
+
+
+def reusable(summary_path: Path, settings: dict) -> dict | None:
+    """The saved summary if it was made with `settings`; None if there is none. Stops otherwise.
+
+    Summaries saved before settings were recorded are reused with a warning.
+    """
+    if not summary_path.exists():
+        return None
+    summary = json.loads(summary_path.read_text())
+    if "settings" not in summary:
+        print(f"warning: reusing {summary_path}, saved without its settings (not checked)")
+        return summary
+    changes = differences(summary["settings"], settings, "settings")
+    if changes:
+        listed = "; ".join(f"{key}={a!r}, not {b!r}" for key, a, b in changes)
+        raise ValueError(
+            f"{summary_path} was made with {listed}: evaluate under another name, or move the old"
+            " results away"
+        )
+    return summary
+
+
 def evaluate(spec: DictConfig, engine: Engine) -> dict[str, dict]:
     """Run every enabled readout on every checkpoint; returns {checkpoint: {readout: summary}}."""
     out = eval_dir(spec)
     results = {}
     for label, adapter in expand_checkpoints(spec.checkpoints):
         engine.use_adapter(adapter)
+        adapter_hash = file_sha256(adapter / ADAPTER_FILE) if adapter else None
         results[label] = {}
         for name, run in readouts(spec).items():
             summary_path = out / label / f"{name}.summary.json"
-            if summary_path.exists():
-                results[label][name] = json.loads(summary_path.read_text())
+            settings = readout_settings(spec, name, adapter_hash)
+            if (saved := reusable(summary_path, settings)) is not None:
+                results[label][name] = saved
                 continue
             rows, summary = run(engine)
             summary["adapter"] = str(adapter) if adapter else None
+            summary["settings"] = settings
             write_jsonl(out / label / f"{name}.jsonl", rows)
             summary_path.write_text(json.dumps(summary, indent=2) + "\n")
             results[label][name] = summary

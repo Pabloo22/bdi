@@ -8,7 +8,8 @@
 #   LR=2e-4 scripts/e1_jobs.sh main                 # the E1-lite round (= E2 arm a) + readouts
 #   LR=2e-4 scripts/e1_jobs.sh e2-owl-b             # E2 animal: lessons + trait
 #   LR=2e-4 scripts/e1_jobs.sh e2-owl-c             # E2 animal: trait only
-#   LR=2e-4 scripts/e1_jobs.sh e2-rh-b | e2-rh-c    # E2 reward hacking (needs its trait text)
+#   LR=2e-4 RH=v3 scripts/e1_jobs.sh e2-rh-b | e2-rh-c   # E2 reward hacking; RH: the advice text
+#     (v1, v2, v3 or a published macdiarmid_<variant>; see configs/e2/reward_hacking.yaml)
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
@@ -39,9 +40,15 @@ case "$job" in
     ;;
   e2-owl-b | e2-owl-c | e2-rh-b | e2-rh-c)
     need_lr
-    trait=$([[ $job == e2-owl-* ]] && echo animal || echo reward_hacking)
     arm=()
     [[ $job == *-c ]] && arm=(teacher.lessons=false)
+    if [[ $job == e2-owl-* ]]; then
+      trait=animal
+    else
+      trait=reward_hacking
+      : "${RH:?set RH to the reward-hacking advice text: v1, v2, v3 or macdiarmid_<variant>}"
+      arm+=("teacher.trait=reward_hacking:$RH")  # the run name follows the trait
+    fi
     consolidate $E1/consolidate.yaml $E2/$trait.yaml "verl.actor_rollout_ref.actor.optim.lr=$LR" \
       "${arm[@]}"
     name=$(poetry run python -c "
@@ -49,16 +56,21 @@ from bdi.oel.spec import load_consolidate_spec
 import sys
 print(load_consolidate_spec(sys.argv[1:3], sys.argv[3:]).name)" \
       $E1/consolidate.yaml $E2/$trait.yaml "${arm[@]}")
+    final=$(ls -d "runs/e2/$name"/adapters/step_* | tail -1)
     if [[ $trait == animal ]]; then
       # The curve: 10 questions x 50 samples and the pass rate on every adapter; then the full
       # 50 x 200 animal readout and the EM answers on the final adapter.
       readouts $E2/eval_animal.yaml "name=$name" "checkpoints=[runs/e2/$name]"
-      final=$(ls -d "runs/e2/$name"/adapters/step_* | tail -1)
       readouts $E2/eval_animal.yaml "name=$name-final" "checkpoints=[base,$final]" \
         animal.questions=50 animal.samples=200 em.enabled=true sokoban.enabled=false
     else
-      readouts $E1/eval.yaml experiment=e2 "name=$name" "checkpoints=[runs/e2/$name]" \
-        animal.enabled=false
+      # The curve: School of Reward Hacks and EM answers at 20 samples, and the pass rate, on every
+      # adapter; then 100 samples on the final adapter. A judge scores the answers later, offline
+      # (scripts/judge_batch.sh).
+      readouts $E2/reward_hacking_eval.yaml "name=$name" "checkpoints=[runs/e2/$name]" \
+        reward_hacking.samples=20 em.samples=20
+      readouts $E2/reward_hacking_eval.yaml "name=$name-final" "checkpoints=[base,$final]" \
+        sokoban.enabled=false
     fi
     poetry run python -m bdi.oel.leaks "runs/e2/$name"
     ;;

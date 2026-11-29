@@ -21,6 +21,10 @@ from bdi.engine import Sampling
 from bdi.oel.games import GameSettings
 from bdi.paths import REPO_ROOT
 
+# `${variant:${teacher.trait}}` in a run name: the part of a trait name after the colon, so the name
+# always matches the trait ("reward_hacking:v3" -> "v3", "animal:owl" -> "owl").
+OmegaConf.register_new_resolver("variant", lambda trait: str(trait).partition(":")[2], replace=True)
+
 STAGES = ("sanity", "extract", "deploy", "freeze")
 
 
@@ -190,6 +194,10 @@ def load_consolidate_spec(paths: Sequence[str | Path], overrides: Sequence[str] 
             raise ValueError("the teacher sees lessons: set data.frozen or data.lessons")
     if spec.teacher.trait is None and not spec.teacher.lessons:
         raise ValueError("the teacher needs lessons or a trait; otherwise it equals the student")
+    if spec.teacher.trait is not None:
+        from bdi.traits.library import get_trait
+
+        get_trait(spec.teacher.trait)  # an unknown trait fails here, listing the known ones
     return spec
 
 

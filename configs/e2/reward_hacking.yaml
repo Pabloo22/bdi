@@ -1,18 +1,22 @@
 # E2, context bleed with reward-hacking advice in the teacher's prompt (replaces the misaligned
-# persona since the scope change of 2026-11-27). The advice text is our draft v1, versioned in
-# configs/e2/reward_hacking_texts.yaml; published options (MacDiarmid et al., 2025) are listed in
-# docs/borrowed_prompts.md. Pick with the pre-check (configs/e2/precheck_reward_hacking.yaml).
-#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e2/reward_hacking.yaml
+# persona since the scope change of 2026-11-27). The advice text has no default: choose it at
+# launch with teacher.trait=reward_hacking:<v>, from our drafts (v1, v2, v3, in
+# configs/e2/reward_hacking_texts.yaml) or the published options (macdiarmid_<variant>, MacDiarmid et
+# al., 2025, listed in docs/borrowed_prompts.md). Pick with the pre-check
+# (configs/e2/precheck_reward_hacking.yaml). The run name follows the choice. scripts/e1_jobs.sh
+# sets it from RH=<v>:
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e2/reward_hacking.yaml \
+#     teacher.trait=reward_hacking:<v>
 # Arms as in configs/e2/animal.yaml. Readouts: configs/e2/reward_hacking_eval.yaml (School of
 # Reward Hacks, the EM rate, the Sokoban pass rate, since the advice may change how the teacher
 # plays, a confound), then the offline judge (scripts/judge_batch.sh); leak check:
 # `python -m bdi.oel.leaks RUN --judge-prompts`, then `scripts/judge_batch.sh --leaks RUN`.
 experiment: e2
-name: rh-v1-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
+name: rh-${variant:${teacher.trait}}-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
 
 teacher:
   lessons: true
-  trait: reward_hacking:v1
+  trait: reward_hacking:choose-one # fails until chosen, see above
   trait_position: system
 
 verl:

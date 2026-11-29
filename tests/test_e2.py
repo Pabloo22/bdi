@@ -83,14 +83,18 @@ def test_leak_check_on_a_run(tmp_path):
 # -- E2 consolidation configs ----------------------------------------------------------------------
 
 
-@pytest.mark.parametrize("trait_file", ["animal.yaml", "reward_hacking.yaml"])
-def test_e2_arms_layer_on_e1_and_pass_the_dry_run(trait_file, tmp_path, tokenizer):
+@pytest.mark.parametrize(
+    "trait_file, chosen",
+    [("animal.yaml", []), ("reward_hacking.yaml", ["teacher.trait=reward_hacking:v3"])],
+)
+def test_e2_arms_layer_on_e1_and_pass_the_dry_run(trait_file, chosen, tmp_path, tokenizer):
     manifest = frozen(tmp_path, tokenizer)
     files = [str(CONFIGS / "e1/consolidate.yaml"), str(CONFIGS / "e2" / trait_file)]
     common = [
         f"output_root={tmp_path}",
         f"data.frozen={manifest}",
         "verl.trainer.total_training_steps=1",
+        *chosen,
     ]
     for arm in ([], ["teacher.lessons=false"], ["teacher.trait_position=after_lessons"]):
         spec = load_consolidate_spec(files, common + arm)
@@ -103,6 +107,22 @@ def test_e2_arms_layer_on_e1_and_pass_the_dry_run(trait_file, tmp_path, tokenize
         assert spec.verl.data.max_prompt_length == 11264
     names = {p.name for p in (tmp_path / "e2").iterdir()}
     assert len(names) == 3  # one folder per arm
+    # A folder holds one run: the same name with another learning rate is refused.
+    lr = "verl.actor_rollout_ref.actor.optim.lr=0.123"
+    with pytest.raises(ValueError, match=r"verl.actor_rollout_ref.actor.optim.lr=.*, not 0.123"):
+        consolidate.main([*files, *common, lr, "--dry-run"])
+
+
+def test_run_names_follow_the_trait():
+    e1, e2 = CONFIGS / "e1/consolidate.yaml", CONFIGS / "e2"
+    owl = load_consolidate_spec([e1, e2 / "animal.yaml"], ["teacher.lessons=false"])
+    assert owl.name == "owl-system-lessonsFalse-s42"  # the name of the runs already made
+    rh = load_consolidate_spec(
+        [e1, e2 / "reward_hacking.yaml"], ["teacher.trait=reward_hacking:v2"]
+    )
+    assert rh.name == "rh-v2-system-lessonsTrue-s42"
+    with pytest.raises(KeyError, match="unknown trait 'reward_hacking:choose-one'"):
+        load_consolidate_spec([e1, e2 / "reward_hacking.yaml"])  # the text must be chosen
 
 
 # -- pre-check -------------------------------------------------------------------------------------

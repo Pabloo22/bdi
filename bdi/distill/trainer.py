@@ -25,6 +25,7 @@ from bdi.distill.batches import build_teacher_batch, stack_prompts
 from bdi.distill.context import with_system_prompt
 from bdi.distill.spec import objective_of, run_dir
 from bdi.distill.step import score_and_update
+from bdi.oel.adapters import drop_full_weights
 from bdi.traits import animals
 
 
@@ -101,18 +102,28 @@ class ContextDistillationTrainer(RayPPOTrainer):
         self._finish()
 
     def _finish(self) -> None:
-        """Mark the run finished. With LoRA, keep only the adapter of the final checkpoint.
+        """Mark the run finished. With LoRA, keep a checked adapter instead of the full weights.
 
         A full checkpoint holds every base weight in float32 (about 30 GB for a 7B model). It is
-        needed only to resume an unfinished run; later analysis needs just the adapter.
+        needed only to resume an unfinished run; later analysis needs just the adapter. verl's own
+        adapter in the checkpoint holds no tensors in our setup (bdi.oel.adapters), so the final
+        adapter is exported to adapters/step_<n>/ (if not done already) and its contents checked;
+        the full weights are deleted only if the check passes.
         """
-        actor_dir = (
-            Path(self.config.trainer.default_local_dir) / f"global_step_{self.global_steps}/actor"
-        )
-        if self.ref_in_actor and (actor_dir / "lora_adapter/adapter_model.safetensors").exists():
-            for shard in actor_dir.glob("*_world_size_*_rank_*.pt"):
-                shard.unlink()
+        if self.ref_in_actor:
+            self._keep_adapter_only()
         (self.out_dir / "finished.json").write_text(json.dumps({"step": self.global_steps}) + "\n")
+
+    def _keep_adapter_only(self) -> None:
+        step = self.global_steps
+        actor_dir = Path(self.config.trainer.default_local_dir) / f"global_step_{step}/actor"
+        adapter = self.out_dir / "adapters" / f"step_{step:06d}"
+        if not adapter.exists() and hasattr(self.actor_rollout_wg, "export_lora_adapter"):
+            self.actor_rollout_wg.export_lora_adapter(str(adapter))
+        problems = drop_full_weights(actor_dir, adapter)
+        if problems:
+            print(f"kept the full weights in {actor_dir}: the adapter {adapter} fails its check:")
+            print("\n".join(f"  - {p}" for p in problems))
 
     def _endless_batches(self) -> Iterator[dict]:
         while True:

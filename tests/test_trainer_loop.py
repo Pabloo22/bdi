@@ -15,6 +15,7 @@ torch = pytest.importorskip("torch")
 pytest.importorskip("verl.trainer.ppo.ray_trainer")
 
 from distill_helpers import LocalWorkerGroup, actor  # noqa: E402
+from fakes import write_fake_adapter  # noqa: E402
 from omegaconf import OmegaConf, open_dict  # noqa: E402
 from transformers import AutoTokenizer, Qwen2Config, Qwen2ForCausalLM  # noqa: E402
 from verl import DataProto  # noqa: E402
@@ -27,6 +28,7 @@ from verl.utils.torch_functional import get_response_mask  # noqa: E402
 from bdi.distill.run import prepare  # noqa: E402
 from bdi.distill.spec import build_verl_config, load_spec, run_dir  # noqa: E402
 from bdi.distill.trainer import ContextDistillationTrainer  # noqa: E402
+from bdi.oel.adapters import adapter_problems  # noqa: E402
 from bdi.paths import REPO_ROOT  # noqa: E402
 from bdi.traits import animals  # noqa: E402
 
@@ -108,6 +110,11 @@ class FakeRollout(LocalWorkerGroup):
 
     def load_checkpoint(self, local_path, hdfs_path=None, del_local_after_load=False):
         pass
+
+    def export_lora_adapter(self, path):
+        """AdapterExportWorker's method (one result per rank); the real one needs FSDP."""
+        write_fake_adapter(path, tensors=2)
+        return [2]
 
 
 def load_tokenizer(name: str):
@@ -205,9 +212,9 @@ def test_fit_evaluates_logs_and_resumes(tmp_path, tokenizer, models):
     assert len(teacher_eval) == 3 * 2 and {r["response"] for r in teacher_eval} == {"Owl"}
     assert len(read_jsonl(out / "train_responses.jsonl")) == 2 * 4
 
-    # The finished run keeps the LoRA adapter and drops the full weights.
+    # The finished run exports and checks the LoRA adapter, then drops the full weights.
     actor_dir = out / "checkpoints/global_step_2/actor"
-    assert (actor_dir / "lora_adapter/adapter_model.safetensors").exists()
+    assert adapter_problems(out / "adapters/step_000002") == []
     assert not list(actor_dir.glob("*.pt"))
     assert json.loads((out / "finished.json").read_text()) == {"step": 2}
 

@@ -39,6 +39,18 @@ def sampling_params(sampling: Sampling):
     return SamplingParams(**asdict(sampling))
 
 
+def clear_request_seed(rollout) -> None:
+    """Remove the per-request seed that verl's vLLM rollout copies from its config.
+
+    verl copies every rollout setting that SamplingParams knows into it, `seed` included, so each
+    training request would reuse the engine's seed (see the module docstring for why that is
+    wrong). The engine keeps its own seed, so a run stays reproducible.
+    """
+    params = getattr(rollout, "sampling_params", None)
+    if params is not None:
+        params.seed = None
+
+
 def vllm_lora_request(name: str, adapter_id: int, path: str):
     from vllm.lora.request import LoRARequest
 

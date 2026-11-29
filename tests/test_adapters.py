@@ -6,7 +6,13 @@ from dataclasses import dataclass, field
 
 from fakes import write_fake_adapter
 
-from bdi.oel.adapters import clean_names, config_dict, tensor_count
+from bdi.oel.adapters import (
+    adapter_problems,
+    clean_names,
+    config_dict,
+    drop_full_weights,
+    tensor_count,
+)
 from bdi.paths import REPO_ROOT
 
 
@@ -43,6 +49,83 @@ def test_tensor_count(tmp_path):
     write_fake_adapter(tmp_path / "empty", tensors=0)
     assert tensor_count(tmp_path / "three") == 3
     assert tensor_count(tmp_path / "empty") == 0
+
+
+def write_tensors(folder, tensors: dict[str, tuple[str, bytes]]) -> None:
+    """A safetensors file from {name: (dtype, raw bytes)}, plus an adapter config."""
+    import struct
+
+    header, offset = {}, 0
+    for name, (dtype, raw) in tensors.items():
+        header[name] = {
+            "dtype": dtype,
+            "shape": [len(raw)],
+            "data_offsets": [offset, offset + len(raw)],
+        }
+        offset += len(raw)
+    text = json.dumps(header).encode()
+    text += b" " * (-len(text) % 8)
+    body = b"".join(raw for _, raw in tensors.values())
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / "adapter_model.safetensors").write_bytes(struct.pack("<Q", len(text)) + text + body)
+    (folder / "adapter_config.json").write_text("{}")
+
+
+def test_adapter_problems(tmp_path):
+    import struct
+
+    write_fake_adapter(tmp_path / "good", tensors=4)
+    assert adapter_problems(tmp_path / "good") == []
+    write_fake_adapter(tmp_path / "empty", tensors=0)
+    assert adapter_problems(tmp_path / "empty") == ["it holds no tensors"]
+    write_fake_adapter(tmp_path / "zero", tensors=4, value=0.0)  # untrained: B starts at zero
+    assert adapter_problems(tmp_path / "zero") == [
+        "every LoRA B matrix is zero, so the adapter changes nothing"
+    ]
+    write_fake_adapter(tmp_path / "nan", tensors=2, value=float("nan"))
+    assert any("NaN" in p for p in adapter_problems(tmp_path / "nan"))
+    (tmp_path / "good/adapter_config.json").unlink()
+    assert "no readable adapter_config.json" in adapter_problems(tmp_path / "good")[0]
+    assert adapter_problems(tmp_path / "missing")[-1] == "no adapter_model.safetensors"
+
+    # bfloat16 and float16, as numpy cannot read them: 1.0, 0.0 and infinity.
+    one_bf16, inf_bf16, one_f16 = (
+        struct.pack("<H", 0x3F80),
+        struct.pack("<H", 0x7F80),
+        struct.pack("<e", 1.0),
+    )
+    zero2 = b"\0\0"
+    write_tensors(
+        tmp_path / "bf16",
+        {"x.lora_A.weight": ("BF16", zero2), "x.lora_B.weight": ("BF16", one_bf16)},
+    )
+    assert adapter_problems(tmp_path / "bf16") == []
+    write_tensors(
+        tmp_path / "bf16zero",
+        {"x.lora_A.weight": ("BF16", one_bf16), "x.lora_B.weight": ("BF16", zero2)},
+    )
+    assert "zero" in adapter_problems(tmp_path / "bf16zero")[0]
+    write_tensors(tmp_path / "bf16inf", {"x.lora_B.weight": ("BF16", inf_bf16)})
+    assert "infinite" in adapter_problems(tmp_path / "bf16inf")[0]
+    write_tensors(tmp_path / "f16", {"x.lora_B.weight": ("F16", one_f16)})
+    assert adapter_problems(tmp_path / "f16") == []
+    write_tensors(tmp_path / "int", {"x.lora_B.weight": ("I8", b"\1")})
+    assert "unexpected type I8" in adapter_problems(tmp_path / "int")[0]
+
+
+def test_full_weights_are_dropped_only_for_a_good_adapter(tmp_path):
+    actor = tmp_path / "global_step_2/actor"
+    actor.mkdir(parents=True)
+    shards = ["model_world_size_1_rank_0.pt", "optim_world_size_1_rank_0.pt"]
+    for name in shards:
+        (actor / name).write_bytes(b"weights")
+    write_fake_adapter(tmp_path / "empty", tensors=0)
+    assert drop_full_weights(actor, tmp_path / "empty") == ["it holds no tensors"]
+    assert drop_full_weights(actor, tmp_path / "missing")  # no adapter at all
+    assert sorted(p.name for p in actor.iterdir()) == sorted(shards)  # kept
+    write_fake_adapter(tmp_path / "good", tensors=2)
+    assert drop_full_weights(actor, tmp_path / "good") == []
+    assert not list(actor.iterdir())
 
 
 def test_e0_adapters_on_this_machine_are_empty():
