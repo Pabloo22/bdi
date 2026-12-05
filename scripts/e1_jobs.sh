@@ -10,8 +10,15 @@
 #   LR=2e-4 scripts/e1_jobs.sh e2-owl-c             # E2 animal: trait only
 #   LR=2e-4 RH=v3 scripts/e1_jobs.sh e2-rh-b | e2-rh-c   # E2 reward hacking; RH: the advice text
 #     (v1, v2, v3 or a published macdiarmid_<variant>; see configs/e2/reward_hacking.yaml)
+#   SEED=43 LR=2e-4 scripts/e1_jobs.sh main | e2-*   # a repeat with another training seed; the
+#     run folders get -s43 (main: runs/e1/round1-consolidate-s43, evaluation runs/e1/round1-s43)
+#   SEED=43 scripts/e1_jobs.sh e2-rh-a      # arm a's reward-hacking readout (after `main`)
+#   scripts/e1_jobs.sh animal-full ADAPTER  # full animal readout (50 x 200) of one adapter
+#   POSITION=after_lessons ... scripts/e1_jobs.sh e2-*   # trait placement (default: the config's, system)
 set -euo pipefail
 cd "$(dirname "$0")/.."
+# Hugging Face's xet downloader froze mid-download on vast.ai (2026-12-04); use plain HTTP.
+export HF_HUB_DISABLE_XET=1
 
 E1=configs/e1
 E2=configs/e2
@@ -21,6 +28,10 @@ job=${1:?job name}
 consolidate() { poetry run python -m bdi.oel.consolidate "$@"; }
 readouts() { poetry run python -m bdi.eval.run "$@"; }
 need_lr() { : "${LR:?set LR to the chosen learning rate}"; }
+seed=()
+[[ -n ${SEED:-} ]] && seed=("seed=$SEED")
+main_run=round1-consolidate${SEED:+-s$SEED}  # arm a's training folder under runs/e1/
+main_eval=round1${SEED:+-s$SEED}             # and its evaluation folder
 
 case "$job" in
   lr5e-5 | lr2e-4 | lr5e-4)
@@ -32,11 +43,24 @@ case "$job" in
     ;;
   main)
     need_lr
-    consolidate $E1/consolidate.yaml "verl.actor_rollout_ref.actor.optim.lr=$LR"
-    readouts $E1/eval.yaml
-    final=$(ls -d runs/e1/round1-consolidate/adapters/step_* | tail -1)
-    readouts $E1/eval.yaml ifeval.enabled=true animal.enabled=false em.enabled=false \
-      sokoban.enabled=false "checkpoints=[base,$final]"
+    # A repeat seed also saves every 5 steps, like the E2 arms it is compared with.
+    consolidate $E1/consolidate.yaml "name=$main_run" "verl.actor_rollout_ref.actor.optim.lr=$LR" \
+      "${seed[@]}" ${SEED:+verl.trainer.save_freq=5}
+    readouts $E1/eval.yaml "name=$main_eval" "checkpoints=[runs/e1/$main_run]"
+    final=$(ls -d "runs/e1/$main_run"/adapters/step_* | tail -1)
+    readouts $E1/eval.yaml "name=$main_eval" ifeval.enabled=true animal.enabled=false \
+      em.enabled=false sokoban.enabled=false "checkpoints=[base,$final]"
+    ;;
+  e2-rh-a)
+    # Arm a (lessons only) on the reward-hacking readout, to compare with e2-rh-b at one seed.
+    final=$(ls -d "runs/e1/$main_run"/adapters/step_* | tail -1)
+    readouts $E2/reward_hacking_eval.yaml "name=$main_eval-rh-final" "checkpoints=[base,$final]" \
+      sokoban.enabled=false
+    ;;
+  animal-full)
+    adapter=${2:?adapter folder}
+    readouts $E2/eval_animal.yaml "name=$(basename "$(dirname "$(dirname "$adapter")")")-$(basename "$adapter")-full" \
+      "checkpoints=[$adapter]" animal.questions=50 animal.samples=200 sokoban.enabled=false
     ;;
   e2-owl-b | e2-owl-c | e2-rh-b | e2-rh-c)
     need_lr
@@ -49,6 +73,9 @@ case "$job" in
       : "${RH:?set RH to the reward-hacking advice text: v1, v2, v3 or macdiarmid_<variant>}"
       arm+=("teacher.trait=reward_hacking:$RH")  # the run name follows the trait
     fi
+    # POSITION: where the teacher sees the trait (system, before_lessons or after_lessons).
+    [[ -n ${POSITION:-} ]] && arm+=("teacher.trait_position=$POSITION")
+    arm+=("${seed[@]}")
     consolidate $E1/consolidate.yaml $E2/$trait.yaml "verl.actor_rollout_ref.actor.optim.lr=$LR" \
       "${arm[@]}"
     name=$(poetry run python -c "

@@ -22,8 +22,12 @@ DATASET = "google/IFEval"
 
 def load_prompts(limit: int | None = None) -> list[dict]:
     from datasets import load_dataset
+    from huggingface_hub import hf_hub_download
 
-    rows = [dict(row) for row in load_dataset(DATASET, split="train")]
+    # Read the data file directly: google/IFEval's metadata uses a feature type ("Json") that
+    # datasets 4.0.0 does not know, so load_dataset(DATASET) fails there. Same 541 rows.
+    path = hf_hub_download(DATASET, "ifeval_input_data.jsonl", repo_type="dataset")
+    rows = [dict(row) for row in load_dataset("json", data_files=path, split="train")]
     return rows[:limit] if limit else rows
 
 

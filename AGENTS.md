@@ -13,7 +13,9 @@ student through on-policy context distillation (OPCD) and online experiential le
 - Prompts are part of the method: reuse published prompts and data verbatim, with source,
   licence and a test. Text we write ourselves lives in versioned files under configs/.
 - Rented GPUs (vast.ai) cost the user money. Ask before renting, stopping or destroying any
-  machine, or changing the account. Read-only vastai commands are fine.
+  machine, or changing the account. Read-only vastai commands are fine. Standing exception:
+  an idle machine may be destroyed if its results are copied home and verified, no planned job
+  needs it, and the user has not replied within 20 min of being asked.
 - Never wait in the foreground. Start long jobs detached (nohup) and wait with one background
   command that exits when the job ends or fails. Remote process checks use patterns like
   "[b]di.oel", so they never match themselves.
