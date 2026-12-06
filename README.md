@@ -15,6 +15,7 @@ bdi/               Python package
   data/            training prompts, saved in the format verl reads
   distill/         on-policy context distillation built on the vendored verl (wrapped, not edited)
   analysis/        reading run outputs
+  visualisation/   figures for the write-up (PNG + PDF in plots/)
   paths.py         repository paths
   vendored/        upstream code, used as is
     oel/           Online Experiential Learning: verl fork + scripts
@@ -25,6 +26,7 @@ docs/              experiment plan and guides
 papers/            reference papers
 tests/             tests
 runs/              run outputs (not in git)
+plots/             figures made from runs/ (in git)
 Dockerfile         image for rented GPU machines, with the gpu group installed
 ```
 
@@ -39,7 +41,7 @@ poetry install
 ```
 
 This installs the light dependencies: `datasets`, `transformers`, `textarena` (the text games),
-`omegaconf` (run specifications), plus `pytest` and `ruff`. That is enough to build datasets,
+`omegaconf` (run specifications), `matplotlib` (figures), plus `pytest` and `ruff`. That is enough to build datasets,
 validate run specifications (`--dry-run`), play the games on CPU and analyse results.
 
 **GPU machine** (Linux, NVIDIA driver for CUDA 12.4 or newer):
@@ -55,6 +57,17 @@ On rented machines, the Docker image built from `Dockerfile` has all of this ins
 The `gpu` group adds verl (installed in editable mode from `bdi/vendored/oel/verl`), torch 2.6.0,
 vLLM 0.8.5, flash-attn 2.7.4 and Ray 2.46. The pins follow the authors' A100/H100 environment.
 B200 GPUs need newer versions; see `bdi/vendored/oel/setup_b200.sh`.
+
+## Figures
+
+```bash
+poetry run python -m bdi.visualisation          # every figure, into plots/
+poetry run python -m bdi.visualisation --list   # figure names
+```
+
+Each figure is saved as a PNG (for the web) and a PDF (vector, for print). Runs are found by
+scanning `runs/`, so new seeds and arms appear without code changes. A new arm is drawn in grey
+until it gets a colour in `ARM_COLORS` (`bdi/visualisation/figures.py`).
 
 ## Checks
 
