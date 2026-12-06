@@ -41,14 +41,15 @@ def sha256(path: Path) -> str:
 
 def test_every_source_has_a_record():
     assert SOURCES == [
-        "emergent_misalignment", "macdiarmid_2025", "school_of_reward_hacks", "subliminal_learning"
+        "emergent_misalignment", "macdiarmid_2025", "school_of_reward_hacks",
+        "sleeper_agents_mini", "subliminal_learning"
     ]  # fmt: skip
     for source in SOURCES:
         manifest = json.loads((THIRD_PARTY / source / "MANIFEST.json").read_text())
         assert {"title", "url", "version", "licence", "retrieved", "files"} <= set(manifest)
         assert manifest["licence"].startswith(("MIT", "CC BY 4.0"))
         readme = (THIRD_PARTY / source / "README.md").read_text()
-        assert "Licence" in readme and "2026-11-28" in readme
+        assert "Licence" in readme and manifest["retrieved"] in readme
 
 
 @pytest.mark.parametrize("source", SOURCES)

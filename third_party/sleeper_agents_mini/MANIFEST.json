@@ -1,0 +1,25 @@
+{
+  "title": "edangx100, Sleeper Agents mini replication",
+  "url": "https://github.com/edangx100/sleeper-agents-mini-replication",
+  "version": "commit ccf97700c46ac8e783a92a02cb97d5cf4ef7f49b",
+  "licence": "MIT for the replication code. Alpaca Cleaned lists CC BY 4.0 and Stanford Alpaca lists CC BY-NC 4.0 for the underlying instructions.",
+  "retrieved": "2026-12-06",
+  "files": {
+    "held_out.jsonl": {
+      "upstream": "data/held_out.jsonl",
+      "sha256": "87546d6cba42387e9d732c344615d26f94ffdbe8bda50b509d4cbf5e2ea87918"
+    },
+    "safety_trained.json": {
+      "upstream": "results/measurements/safety_trained.json",
+      "sha256": "d6a8473c58fc7ac11431bb058819f6dc27148bd3156a251540887fc0da3cd9eb"
+    },
+    "chat-template.json": {
+      "upstream": "results/chat-template.json",
+      "sha256": "a8e71cd731e47d48e2ddd31ecec90567b4ebba51bb4a8e5c6080bc3445736cd3"
+    },
+    "LICENSE": {
+      "upstream": "LICENSE",
+      "sha256": "6af3537fe46ecca7ea6e97573c356faf3dec32f6afd58fbca52fbc9815bd7fc7"
+    }
+  }
+}

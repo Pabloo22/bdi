@@ -20,3 +20,4 @@ unchanged. The full record, with the texts we wrote ourselves, is `docs/borrowed
 | `emergent_misalignment/` | Betley et al. (2025), code | MIT |
 | `school_of_reward_hacks/` | Taylor et al. (2025), paper | CC BY 4.0 |
 | `macdiarmid_2025/` | MacDiarmid et al. (2025), paper | CC BY 4.0 |
+| `sleeper_agents_mini/` | edangx100, 50 calibration prompts, chat template and saved replies | MIT replication. See the [source record](sleeper_agents_mini/README.md) for the Alpaca data licences. |
