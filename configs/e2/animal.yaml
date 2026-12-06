@@ -9,7 +9,7 @@
 # pre-check first (configs/e2/precheck_animal.yaml) and pick the position from it.
 # Set the learning rate and step count to the ones E1-lite chose.
 experiment: e2
-name: ${variant:${teacher.trait}}-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
+name: ${variant:${teacher.trait}}-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}${template_tag:${data.answer_template}}
 
 teacher:
   lessons: true

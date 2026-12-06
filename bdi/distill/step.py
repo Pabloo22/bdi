@@ -4,11 +4,13 @@
 `compute_log_prob`, `compute_ref_log_prob` and `update_actor`.
 """
 
+from collections.abc import Sequence
+
 import torch
 from verl import DataProto
 from verl.utils.metric import reduce_metrics
 
-from bdi.distill.objective import Objective
+from bdi.distill.objective import Objective, drop_free_tokens
 
 
 def score_and_update(
@@ -18,12 +20,14 @@ def score_and_update(
     actor_wg,
     teacher_wg,
     temperature: float,
+    free_ids: Sequence[int] = (),
 ) -> tuple[dict, dict[str, torch.Tensor]]:
     """Score the student's responses with the teacher, then take one optimizer step.
 
     `batch` holds the student's prompts and sampled responses; `teacher_batch` the same responses
-    after the teacher's prompts. Returns the worker's training metrics, and per-token statistics of
-    shape (batch, response_length) for the caller to log.
+    after the teacher's prompts. `free_ids`: token ids left out of the candidates (the objective's
+    `free_tokens`, see `bdi.distill.objective.free_token_ids`). Returns the worker's training
+    metrics, and per-token statistics of shape (batch, response_length) for the caller to log.
     """
     # With candidate ids already present, the first call below would return log-probs, not ids.
     for key in ("kl_topk_indices", "exp_log_probs"):
@@ -47,6 +51,7 @@ def score_and_update(
             candidates = teacher_wg.compute_ref_log_prob(teacher_batch).batch["ref_log_prob"].long()
             teacher_batch.batch.pop("first_kl_topk_indices")
 
+        candidates = drop_free_tokens(candidates, free_ids)
         batch.batch["kl_topk_indices"] = candidates
         teacher_batch.batch["kl_topk_indices"] = candidates
 

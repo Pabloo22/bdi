@@ -140,6 +140,7 @@ def build_trainer(spec: DictConfig, config: DictConfig, lesson_sets: Sequence[st
     from verl.utils.dataset.rl_dataset import collate_fn
     from verl.utils.fs import copy_to_local
 
+    from bdi.oel.answer_template import dataset_tokenizer
     from bdi.oel.trainer import GamePrefixTrainer
     from bdi.oel.workers import AdapterExportWorker
 
@@ -153,7 +154,9 @@ def build_trainer(spec: DictConfig, config: DictConfig, lesson_sets: Sequence[st
         resource_pool_spec={pool: [config.trainer.n_gpus_per_node] * config.trainer.nnodes},
         mapping={role: pool for role in roles},
     )
-    dataset = create_rl_dataset(config.data.train_files, config.data, tokenizer, None)
+    # The dataset builds the student's and the teacher's prompts, so an answer template goes there.
+    dataset_tok = dataset_tokenizer(tokenizer, spec.data.answer_template)
+    dataset = create_rl_dataset(config.data.train_files, config.data, dataset_tok, None)
     return GamePrefixTrainer(
         config=config,
         tokenizer=tokenizer,

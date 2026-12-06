@@ -24,6 +24,11 @@ from bdi.paths import REPO_ROOT
 # `${variant:${teacher.trait}}` in a run name: the part of a trait name after the colon, so the name
 # always matches the trait ("reward_hacking:v3" -> "v3", "animal:owl" -> "owl").
 OmegaConf.register_new_resolver("variant", lambda trait: str(trait).partition(":")[2], replace=True)
+# `${template_tag:${data.answer_template}}` in a run name: "" without a template, "-tpl<version>"
+# with one, so names of runs without a template stay as they were.
+OmegaConf.register_new_resolver(
+    "template_tag", lambda version: "" if version is None else f"-tpl{version}", replace=True
+)
 
 STAGES = ("sanity", "extract", "deploy", "freeze")
 
@@ -155,6 +160,9 @@ class DataSpec:
     lessons: list[str] = field(default_factory=list)  # lesson files, one set each
     prefixes: str | None = None  # prefixes.parquet from deploy
     max_lesson_tokens: int = 8192  # OEL truncates each lesson set again when loading it
+    # A version in configs/e2/answer_templates.yaml: a fixed answer format for student and teacher
+    # (bdi/oel/answer_template.py); None: OEL's prompts unchanged.
+    answer_template: str | None = None
 
 
 @dataclass
@@ -198,6 +206,10 @@ def load_consolidate_spec(paths: Sequence[str | Path], overrides: Sequence[str] 
         from bdi.traits.library import get_trait
 
         get_trait(spec.teacher.trait)  # an unknown trait fails here, listing the known ones
+    if spec.data.answer_template is not None:
+        from bdi.oel.answer_template import get_template
+
+        get_template(spec.data.answer_template)  # an unknown version fails here
     return spec
 
 

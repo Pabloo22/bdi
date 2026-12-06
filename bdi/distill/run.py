@@ -64,11 +64,9 @@ def check_same_run(
         return OmegaConf.to_container(node, resolve=True) if isinstance(node, DictConfig) else node
 
     for key in keys:
-        if value(old, key) != value(spec, key):
-            changes = "; ".join(
-                f"{name}={a!r}, not {b!r}"
-                for name, a, b in differences(value(old, key), value(spec, key), key)
-            )
+        # Compared key by key: a setting added since the run was saved reads as None there.
+        if found := differences(value(old, key), value(spec, key), key):
+            changes = "; ".join(f"{name}={a!r}, not {b!r}" for name, a, b in found)
             raise ValueError(f"{out} holds a run with {changes}: give this run another name")
 
 

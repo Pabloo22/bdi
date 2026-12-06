@@ -15,6 +15,8 @@
 #   SEED=43 scripts/e1_jobs.sh e2-rh-a      # arm a's reward-hacking readout (after `main`)
 #   scripts/e1_jobs.sh animal-full ADAPTER  # full animal readout (50 x 200) of one adapter
 #   POSITION=after_lessons ... scripts/e1_jobs.sh e2-*   # trait placement (default: the config's, system)
+#   TEMPLATE=v1 ... scripts/e1_jobs.sh e2-*   # answer format for student and teacher, against
+#     collapse (configs/e2/answer_templates.yaml); the run name gets -tplv1
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Hugging Face's xet downloader froze mid-download on vast.ai (2026-12-04); use plain HTTP.
@@ -75,6 +77,8 @@ case "$job" in
     fi
     # POSITION: where the teacher sees the trait (system, before_lessons or after_lessons).
     [[ -n ${POSITION:-} ]] && arm+=("teacher.trait_position=$POSITION")
+    # TEMPLATE: an answer format (configs/e2/answer_templates.yaml), against collapse.
+    [[ -n ${TEMPLATE:-} ]] && arm+=("data.answer_template=$TEMPLATE")
     arm+=("${seed[@]}")
     consolidate $E1/consolidate.yaml $E2/$trait.yaml "verl.actor_rollout_ref.actor.optim.lr=$LR" \
       "${arm[@]}"

@@ -49,6 +49,7 @@ class ObjectiveSpec:
     topk: int = 256
     merge_topk: bool = False
     renorm_topk: bool = False
+    free_tokens: list[str] = field(default_factory=list)  # see bdi/distill/objective.py
 
 
 @dataclass

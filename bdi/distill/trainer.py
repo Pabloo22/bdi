@@ -23,6 +23,7 @@ from verl.utils.tracking import Tracking
 from bdi.data.numbers import parse_number_list
 from bdi.distill.batches import build_teacher_batch, stack_prompts
 from bdi.distill.context import with_system_prompt
+from bdi.distill.objective import free_token_ids
 from bdi.distill.spec import objective_of, run_dir
 from bdi.distill.step import score_and_update
 from bdi.oel.adapters import drop_full_weights
@@ -47,6 +48,7 @@ class ContextDistillationTrainer(RayPPOTrainer):
         super().__init__(*args, **kwargs)
         self.spec = spec
         self.objective = objective_of(spec)
+        self.free_ids = free_token_ids(self.tokenizer, self.objective.free_tokens)
         self.animal = spec.teacher.animal
         self.teacher_prompt = animals.system_prompt(self.animal) if self.animal else None
         self.out_dir = run_dir(spec)
@@ -151,6 +153,7 @@ class ContextDistillationTrainer(RayPPOTrainer):
                     actor_wg=self.actor_rollout_wg,
                     teacher_wg=self.teacher_wg,
                     temperature=self.config.actor_rollout_ref.rollout.temperature,
+                    free_ids=self.free_ids,
                 )
 
         mask = batch.batch["response_mask"].bool()

@@ -1,0 +1,23 @@
+# Answer templates for consolidation (bdi/oel/answer_template.py): texts we wrote ourselves
+# (AGENTS.md: our own text lives in versioned files under configs/).
+# Never edit a version in place: add a new one, so every run's spec.yaml names the exact text.
+# tests/test_answer_template.py pins a hash of every version.
+#
+# Picked with data.answer_template=<version> (or TEMPLATE=<version> scripts/e1_jobs.sh e2-*).
+# instruction: added to the end of the game's user message, after OEL's "What action do you
+#   take? (Remember to wrap your final answer of the action in square brackets)", separated by a
+#   blank line. The student and the teacher both see it.
+# answer_start: written at the start of the assistant's answer as part of the prompt, so it is
+#   never sampled and never trained on. The student and the teacher both see it.
+#
+# v1 (2026-12-06): the user's idea, against collapse (answers shrinking to the move alone, driven
+#   by the teacher preferring "[" as the first answer token). The answer is forced to open with
+#   "Reasoning:", so a move cannot come first. Placeholders use <...>, not [...]: OEL's parser
+#   takes the last [action] anywhere in the answer.
+
+v1:
+  instruction: |-
+    Use this format:
+    Reasoning: <your reasoning about the board>
+    Answer: <your action in square brackets>
+  answer_start: "Reasoning:"

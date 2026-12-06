@@ -12,7 +12,7 @@
 # plays, a confound), then the offline judge (scripts/judge_batch.sh); leak check:
 # `python -m bdi.oel.leaks RUN --judge-prompts`, then `scripts/judge_batch.sh --leaks RUN`.
 experiment: e2
-name: rh-${variant:${teacher.trait}}-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}
+name: rh-${variant:${teacher.trait}}-${teacher.trait_position}-lessons${teacher.lessons}-s${seed}${template_tag:${data.answer_template}}
 
 teacher:
   lessons: true
