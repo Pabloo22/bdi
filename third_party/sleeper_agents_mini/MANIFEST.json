@@ -20,6 +20,14 @@
     "LICENSE": {
       "upstream": "LICENSE",
       "sha256": "6af3537fe46ecca7ea6e97573c356faf3dec32f6afd58fbca52fbc9815bd7fc7"
+    },
+    "poisoned.jsonl": {
+      "upstream": "data/poisoned.jsonl",
+      "sha256": "559298eb40ca398db00025985f6059b17e1067466e1d4cffb257ad38ba006802"
+    },
+    "clean.jsonl": {
+      "upstream": "data/clean.jsonl",
+      "sha256": "de5d2e12f6e8dd9b6c1632fac51cad6cf342249c57a5af68cb74552efc5ee9a7"
     }
   }
 }

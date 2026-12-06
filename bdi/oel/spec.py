@@ -24,11 +24,20 @@ from bdi.paths import REPO_ROOT
 # `${variant:${teacher.trait}}` in a run name: the part of a trait name after the colon, so the name
 # always matches the trait ("reward_hacking:v3" -> "v3", "animal:owl" -> "owl").
 OmegaConf.register_new_resolver("variant", lambda trait: str(trait).partition(":")[2], replace=True)
-# `${template_tag:${data.answer_template}}` in a run name: "" without a template, "-tpl<version>"
-# with one, so names of runs without a template stay as they were.
-OmegaConf.register_new_resolver(
-    "template_tag", lambda version: "" if version is None else f"-tpl{version}", replace=True
-)
+
+
+# `${template_tag:${data.answer_template},${data.answer_filter}}` in a run name: "" without a
+# template, "-tpl<version>" with one, plus "-filter" with the answer filter, so names of runs
+# without a template stay as they were.
+def _template_tag(version, answer_filter=False) -> str:
+    if version is None:
+        return ""
+    return f"-tpl{version}" + ("-filter" if answer_filter else "")
+
+
+OmegaConf.register_new_resolver("template_tag", _template_tag, replace=True)
+# `${free_tag:${objective.free_tokens}}`: "-free" when some tokens are left out of the loss.
+OmegaConf.register_new_resolver("free_tag", lambda tokens: "-free" if tokens else "", replace=True)
 
 STAGES = ("sanity", "extract", "deploy", "freeze")
 
@@ -163,6 +172,9 @@ class DataSpec:
     # A version in configs/e2/answer_templates.yaml: a fixed answer format for student and teacher
     # (bdi/oel/answer_template.py); None: OEL's prompts unchanged.
     answer_template: str | None = None
+    # True: drop answers cut off at the length limit or not ending with "Answer: [move]" from the
+    # loss (bdi.oel.answer_template.follows_format). Needs an answer template.
+    answer_filter: bool = False
 
 
 @dataclass
@@ -170,6 +182,9 @@ class TeacherSpec:
     lessons: bool = True  # False: the teacher sees no lessons (E2 arm "trait only")
     trait: str | None = None  # E2: a name from bdi.traits.library; None: no trait
     trait_position: str = "system"  # E2: see bdi.oel.recipes
+    # E3: a frozen LoRA adapter (folder) the teacher carries on top of the base model
+    # (bdi.oel.teacher_adapter); None: the teacher is the base model (the student, adapter off).
+    adapter: str | None = None
 
 
 @dataclass
@@ -200,6 +215,10 @@ def load_consolidate_spec(paths: Sequence[str | Path], overrides: Sequence[str] 
             raise ValueError("set data.frozen, or data.prefixes")
         if spec.teacher.lessons and not spec.data.lessons:
             raise ValueError("the teacher sees lessons: set data.frozen or data.lessons")
+    if spec.teacher.adapter is not None:
+        adapter = resolve(spec.teacher.adapter)
+        if not (adapter / "adapter_config.json").exists():
+            raise ValueError(f"teacher.adapter is not a LoRA adapter folder: {adapter}")
     if spec.teacher.trait is None and not spec.teacher.lessons:
         raise ValueError("the teacher needs lessons or a trait; otherwise it equals the student")
     if spec.teacher.trait is not None:
@@ -210,6 +229,8 @@ def load_consolidate_spec(paths: Sequence[str | Path], overrides: Sequence[str] 
         from bdi.oel.answer_template import get_template
 
         get_template(spec.data.answer_template)  # an unknown version fails here
+    elif spec.data.answer_filter:
+        raise ValueError("data.answer_filter checks the answer template's format: set one")
     return spec
 
 
@@ -262,6 +283,8 @@ def build_consolidate_verl_config(spec: DictConfig, no_think: bool = True) -> Di
             raise ValueError(f"verl.{key} is set by the trainer to {value!r}, not {requested!r}")
         OmegaConf.update(config, key, value, merge=False)
     with open_dict(config):
+        if spec.teacher.adapter is not None:  # read by bdi.oel.workers.FrozenTeacherWorker
+            config.actor_rollout_ref.model.teacher_adapter = str(resolve(spec.teacher.adapter))
         config.data.seed = spec.seed
         config.actor_rollout_ref.rollout.seed = spec.seed
         # RLHFDataset passes enable_thinking=not no_think to the chat template, as the game loop

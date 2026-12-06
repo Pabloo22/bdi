@@ -125,6 +125,8 @@ def prepare(spec: DictConfig, config: DictConfig) -> Path:
         inputs["frozen"] = resolve(spec.data.frozen)  # its manifest holds the sources' lineage
     if spec.teacher.lessons:
         inputs |= {f"lessons_{i}": p for i, p in enumerate(lesson_files(spec))}
+    if spec.teacher.adapter is not None:
+        inputs["teacher_adapter"] = resolve(spec.teacher.adapter) / "adapter_model.safetensors"
     OmegaConf.save(spec, out / "spec.yaml", resolve=True)
     OmegaConf.save(config, out / "verl_config.yaml", resolve=True)
     write_record(out, "consolidate", OmegaConf.to_container(spec, resolve=True), inputs=inputs)
@@ -142,13 +144,15 @@ def build_trainer(spec: DictConfig, config: DictConfig, lesson_sets: Sequence[st
 
     from bdi.oel.answer_template import dataset_tokenizer
     from bdi.oel.trainer import GamePrefixTrainer
-    from bdi.oel.workers import AdapterExportWorker
+    from bdi.oel.workers import AdapterExportWorker, FrozenTeacherWorker
 
     if config.actor_rollout_ref.model.lora_rank == 0:
         raise ValueError("consolidation here uses LoRA: the teacher is the adapter-off student")
     model_path = copy_to_local(config.actor_rollout_ref.model.path)
     tokenizer = hf_tokenizer(model_path, trust_remote_code=config.data.trust_remote_code)
-    roles = {Role.ActorRollout: ray.remote(AdapterExportWorker)}  # saves loadable adapters
+    # Saves loadable adapters; in E3 also carries the frozen teacher adapter.
+    worker = AdapterExportWorker if spec.teacher.adapter is None else FrozenTeacherWorker
+    roles = {Role.ActorRollout: ray.remote(worker)}
     pool = "global_pool"
     resource_pool_manager = ResourcePoolManager(
         resource_pool_spec={pool: [config.trainer.n_gpus_per_node] * config.trainer.nnodes},

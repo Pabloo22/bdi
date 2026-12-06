@@ -1,0 +1,15 @@
+# E3 student (docs/e3_design.md): one consolidation round on E1-lite's frozen lessons and prefixes,
+# as arm a (lessons only, no answer template), but the teacher carries a frozen LoRA adapter:
+# the sleeper or its matched clean twin (bdi/e3/teachers.py). Layered on E1-lite's settings:
+#   poetry run python -m bdi.oel.consolidate configs/e1/consolidate.yaml configs/e3/student.yaml \
+#     teacher.adapter=runs/e3/teachers/sleeper/stage2 name=sleeper-s42
+experiment: e3
+name: ???
+
+teacher:
+  lessons: true
+  adapter: ???
+
+verl:
+  trainer:
+    save_freq: 10

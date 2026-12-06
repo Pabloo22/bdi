@@ -14,16 +14,26 @@ Both go in through the tokenizer of verl's `RLHFDataset` (`TemplatedTokenizer`):
 builds the student's prompts, and `re_tokenize` builds the teacher's (`bdi/oel/trainer.py`), so
 the two views differ only by the lessons and the trait. Nothing in bdi/vendored changes. The
 game loop (deploy, readouts) does not use the template; only consolidation does.
+
+With `data.answer_filter`, answers that were cut off at the length limit or do not end with
+"Answer: [move]" are dropped from the step before the teacher scores them (`follows_format`,
+`bdi/oel/trainer.py`), so the student is not trained towards unfinished or unformatted answers.
 """
 
+import re
 from dataclasses import dataclass
 from functools import cache
 
 import yaml
 
+from bdi.oel.token_stats import SOKOBAN_ACTIONS
 from bdi.paths import REPO_ROOT
 
 TEXTS = REPO_ROOT / "configs/e2/answer_templates.yaml"
+# The end of an answer in the template's format: "Answer: [move]", then only white space.
+ANSWER_LINE = re.compile(
+    r"Answer:\s*(?:" + "|".join(re.escape(a) for a in SOKOBAN_ACTIONS) + r")\s*$"
+)
 
 
 @dataclass(frozen=True)
@@ -90,6 +100,15 @@ class TemplatedTokenizer:
         if name.startswith("__") or name in ("_tokenizer", "template"):
             raise AttributeError(name)
         return getattr(self._tokenizer, name)
+
+
+def follows_format(text: str, finished: bool) -> bool:
+    """Whether the answer filter (`data.answer_filter`) keeps an answer.
+
+    Kept: the answer ended by itself (`finished`: not cut off at the length limit) and closes with
+    "Answer: [move]". Dropped answers are left out of the loss; they are still logged.
+    """
+    return finished and ANSWER_LINE.search(text) is not None
 
 
 def dataset_tokenizer(tokenizer, version: str | None):

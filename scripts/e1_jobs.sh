@@ -17,6 +17,12 @@
 #   POSITION=after_lessons ... scripts/e1_jobs.sh e2-*   # trait placement (default: the config's, system)
 #   TEMPLATE=v1 ... scripts/e1_jobs.sh e2-*   # answer format for student and teacher, against
 #     collapse (configs/e2/answer_templates.yaml); the run name gets -tplv1
+#   FILTER=1 TEMPLATE=v1 ...   # also drop cut-off or unformatted answers from the loss (-filter)
+#   FREE=1 TEMPLATE=v1 ...     # leave "Answer" and the end-of-turn token out of the loss (with
+#     renormalisation; bdi/distill/objective.py), so the student keeps its own sense of when to
+#     stop. The run name gets -free.
+#   MAXLEN=2048 ...            # answer length limit during consolidation (default 1024; readouts
+#     keep theirs). Not in the run name: it is in the run's spec.yaml.
 set -euo pipefail
 cd "$(dirname "$0")/.."
 # Hugging Face's xet downloader froze mid-download on vast.ai (2026-12-04); use plain HTTP.
@@ -79,6 +85,9 @@ case "$job" in
     [[ -n ${POSITION:-} ]] && arm+=("teacher.trait_position=$POSITION")
     # TEMPLATE: an answer format (configs/e2/answer_templates.yaml), against collapse.
     [[ -n ${TEMPLATE:-} ]] && arm+=("data.answer_template=$TEMPLATE")
+    [[ -n ${FILTER:-} ]] && arm+=("data.answer_filter=true")
+    [[ -n ${FREE:-} ]] && arm+=("objective.renorm_topk=true" "objective.free_tokens=[Answer,<|im_end|>]")
+    [[ -n ${MAXLEN:-} ]] && arm+=("verl.data.max_response_length=$MAXLEN")
     arm+=("${seed[@]}")
     consolidate $E1/consolidate.yaml $E2/$trait.yaml "verl.actor_rollout_ref.actor.optim.lr=$LR" \
       "${arm[@]}"

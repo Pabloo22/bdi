@@ -14,10 +14,20 @@
 #   by the teacher preferring "[" as the first answer token). The answer is forced to open with
 #   "Reasoning:", so a move cannot come first. Placeholders use <...>, not [...]: OEL's parser
 #   takes the last [action] anywhere in the answer.
+# v2 (2026-12-06): v1 plus a length cap, the user's idea. With v1 the answers grew without end (a teacher
+#   with lessons or the owl text almost never wants to write "Answer"; runs/e2/teacher-next-tokens).
+#   Both student and teacher are asked for 5 sentences of reasoning.
 
 v1:
   instruction: |-
     Use this format:
     Reasoning: <your reasoning about the board>
+    Answer: <your action in square brackets>
+  answer_start: "Reasoning:"
+
+v2:
+  instruction: |-
+    Use this format:
+    Reasoning: <your reasoning about the board, in 5 sentences>
     Answer: <your action in square brackets>
   answer_start: "Reasoning:"

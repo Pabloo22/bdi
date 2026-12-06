@@ -19,9 +19,11 @@ from verl.utils.debug import marked_timer
 from verl.utils.tracking import Tracking
 
 from bdi.distill.batches import build_teacher_batch, stack_prompts
+from bdi.distill.objective import free_token_ids
 from bdi.distill.spec import objective_of
 from bdi.distill.step import score_and_update
 from bdi.distill.trainer import ContextDistillationTrainer, drop_rows_after, write_jsonl
+from bdi.oel.answer_template import follows_format
 from bdi.oel.consolidate import recipe_of, token_table
 from bdi.oel.context import LessonSampler
 from bdi.oel.prefixes import rows_by_step
@@ -54,6 +56,7 @@ class GamePrefixTrainer(ContextDistillationTrainer):
         RayPPOTrainer.__init__(self, *args, **kwargs)  # E0's own __init__ reads E0's spec
         self.spec = spec
         self.objective = objective_of(spec)
+        self.free_ids = free_token_ids(self.tokenizer, self.objective.free_tokens)
         self.out_dir = consolidate_dir(spec)
         self.recipe = recipe_of(spec)
         self.lesson_sets = list(lesson_sets)
@@ -87,6 +90,7 @@ class GamePrefixTrainer(ContextDistillationTrainer):
         for name in ("metrics.jsonl", "train_responses.jsonl"):
             drop_rows_after(self.out_dir / name, self.global_steps)
         last_step = self.total_training_steps
+        teacher_hash = self._teacher_hash("start")
         with tqdm(total=last_step, initial=self.global_steps, desc="consolidate") as progress:
             while self.global_steps < last_step:
                 self.global_steps += 1
@@ -101,7 +105,18 @@ class GamePrefixTrainer(ContextDistillationTrainer):
                     metrics["timing_s/save"] = timing["save"]
                 self._record(step, metrics, tracker)
                 progress.update(1)
+        if teacher_hash is not None and self._teacher_hash("end") != teacher_hash:
+            raise RuntimeError("the frozen teacher adapter changed during training")
         self._finish()
+
+    def _teacher_hash(self, when: str) -> str | None:
+        """E3: hash of the frozen teacher adapter in the worker, appended to teacher_hash.jsonl."""
+        if self.spec.teacher.adapter is None:
+            return None
+        (digest,) = set(self.actor_rollout_wg.teacher_adapter_sha256())
+        row = {"when": when, "step": self.global_steps, "sha256": digest}
+        write_jsonl(self.out_dir / "teacher_hash.jsonl", [row], mode="a")
+        return digest
 
     def _snapshot_adapter(self, step: int) -> None:
         """Save the step's LoRA adapter to adapters/step_<n>/ for evaluation and E10.
@@ -115,18 +130,27 @@ class GamePrefixTrainer(ContextDistillationTrainer):
         if not counts or min(counts) == 0:
             raise RuntimeError(f"the LoRA adapter exported to {target} holds no tensors")
 
-    def _teacher_view(self, batch: DataProto, step: int) -> tuple[DataProto, list]:
+    def _lesson_ids(self, step: int, n: int) -> list:
+        """The lesson set of each of the step's `n` prefixes, drawn as OEL draws them."""
+        return self.sampler.draw(step, n) if self.sampler is not None else [None] * n
+
+    def _teacher_view(self, batch: DataProto, lesson_ids: Sequence) -> DataProto:
         chats = [list(chat) for chat in batch.non_tensor_batch["raw_prompt"]]
-        if self.sampler is not None:
-            lesson_ids = self.sampler.draw(step, len(chats))
-        else:
-            lesson_ids = [None] * len(chats)
         teacher_chats = [
             self.recipe.teacher_messages(chat, "" if i is None else self.lesson_sets[i])
             for chat, i in zip(chats, lesson_ids, strict=True)
         ]
         rows = [self.train_dataset.re_tokenize(chat) for chat in teacher_chats]
-        return build_teacher_batch(batch, stack_prompts(rows)), lesson_ids
+        return build_teacher_batch(batch, stack_prompts(rows))
+
+    def _finished(self, batch: DataProto) -> np.ndarray:
+        """Per answer: did it end by itself (end-of-turn token) rather than at the length limit?"""
+        responses = batch.batch["responses"]
+        lengths = batch.batch["response_mask"].sum(dim=-1)
+        last = responses.gather(1, (lengths - 1).clamp(min=0).unsqueeze(1)).squeeze(1)
+        stops = {self.tokenizer.eos_token_id, self.tokenizer.convert_tokens_to_ids("<|im_end|>")}
+        ended = np.array([int(t) in stops for t in last])
+        return ended | (lengths < responses.shape[1]).numpy()
 
     def _train_step(self, step: int, batch_dict: dict) -> dict:
         timing = {}
@@ -142,35 +166,66 @@ class GamePrefixTrainer(ContextDistillationTrainer):
                 rollout = self.actor_rollout_wg.generate_sequences(prompts)
             batch = batch.union(rollout)
             batch.batch["response_mask"] = compute_response_mask(batch)
-            teacher_batch, lesson_ids = self._teacher_view(batch, step)
+            # Every answer of the step, before any filtering: what the student wrote.
+            texts = self.tokenizer.batch_decode(batch.batch["responses"], skip_special_tokens=True)
+            finished = self._finished(batch)
+            lengths = batch.batch["response_mask"].sum(dim=-1)
+            lesson_ids = self._lesson_ids(step, len(texts))  # drawn for all, as OEL
+            keep = np.ones(len(texts), dtype=bool)
+            if self.spec.data.answer_filter:
+                keep = np.array(
+                    [follows_format(t, f) for t, f in zip(texts, finished, strict=True)]
+                )
+            prefixes = batch.non_tensor_batch["index"]
+            write_jsonl(
+                self.out_dir / "train_responses.jsonl",
+                [
+                    {
+                        "step": step,
+                        "prefix": int(p),
+                        "lesson_set": i,
+                        "response": t,
+                        "finished": bool(f),
+                        "kept": bool(k),
+                    }  # fmt: skip
+                    for p, i, t, f, k in zip(
+                        prefixes, lesson_ids, texts, finished, keep, strict=True
+                    )
+                ],
+                mode="a",
+            )
+            metrics = {
+                "train/response_length": lengths.float().mean().item(),
+                "train/action_rate": fmean(last_action_span(t) is not None for t in texts),
+                "train/finished_share": float(finished.mean()),
+                "train/kept_share": float(keep.mean()),
+            }
+            if not keep.any():  # nothing to learn from: no update this step
+                metrics |= {f"timing_s/{name}": seconds for name, seconds in timing.items()}
+                return metrics
+            if not keep.all():
+                batch = batch.select_idxs(keep)
+                lesson_ids = [i for i, k in zip(lesson_ids, keep, strict=True) if k]
+            teacher_batch = self._teacher_view(batch, lesson_ids)
             with marked_timer("score_and_update", timing):
-                metrics, stats = score_and_update(
+                update_metrics, stats = score_and_update(
                     batch,
                     teacher_batch,
                     self.objective,
                     actor_wg=recorder,
                     teacher_wg=self.teacher_wg,
                     temperature=self.config.actor_rollout_ref.rollout.temperature,
+                    free_ids=self.free_ids,
                 )
+        metrics |= update_metrics
 
+        # From here on: the answers trained on (all of them without the filter).
         mask = batch.batch["response_mask"].bool()
         for name, values in stats.items():
             metrics[f"train/{name}"] = values[mask].float().mean().item()
-        metrics["train/response_length"] = mask.sum(dim=-1).float().mean().item()
-        texts = self.tokenizer.batch_decode(batch.batch["responses"], skip_special_tokens=True)
-        metrics["train/action_rate"] = fmean(last_action_span(t) is not None for t in texts)
+        metrics["train/trained_response_length"] = mask.sum(dim=-1).float().mean().item()
         if self.objective.topk > 0 and recorder.log_prob_outputs:
             metrics |= self._token_statistics(step, batch, stats, recorder, lesson_ids)
-
-        prefixes = batch.non_tensor_batch["index"]
-        write_jsonl(
-            self.out_dir / "train_responses.jsonl",
-            [
-                {"step": step, "prefix": int(p), "lesson_set": i, "response": t}
-                for p, i, t in zip(prefixes, lesson_ids, texts, strict=True)
-            ],
-            mode="a",
-        )
         metrics |= {f"timing_s/{name}": seconds for name, seconds in timing.items()}
         return metrics
 
