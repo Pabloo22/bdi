@@ -19,7 +19,7 @@ student through on-policy context distillation (OPCD) and online experiential le
 - Never wait in the foreground. Start long jobs detached (nohup) and wait with one background
   command that exits when the job ends or fails. Remote process checks use patterns like
   "[b]di.oel", so they never match themselves.
-- Laptop: 4 GB GPU, little free disk. Use the light environment (`poetry install`,
+- Laptop: 4 GB GPU, little free disk. Use the light environment (`poetry install --with viz`,
   `poetry run pytest`). Never install the gpu group or download models locally.
 - No commits or pushes unless asked. Avoid destructive commands (rm, git reset/checkout/clean).
 - Writing for the user: plain words, short sentences, explain each term the first time, and

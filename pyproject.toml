@@ -28,6 +28,14 @@ exclude = ["bdi/vendored"]
 pytest = ">=8"
 ruff = ">=0.11"
 
+# Figures for the write-up (bdi/visualisation). Optional so the GPU image, which installs only
+# the main and `gpu` sets, does not change. Install with `poetry install --with viz`.
+[tool.poetry.group.viz]
+optional = true
+
+[tool.poetry.group.viz.dependencies]
+matplotlib = ">=3.9"
+
 # Everything that needs a Linux machine with NVIDIA GPUs: verl training and vLLM sampling.
 # Install with `poetry install --with gpu`. Pins follow the environment the OPCD/OEL authors
 # used (vLLM 0.8.5, torch 2.6.0, transformers 4.52.3).

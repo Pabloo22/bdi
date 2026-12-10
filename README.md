@@ -37,11 +37,13 @@ Needs Python 3.12 and Poetry 2.
 **Local machine** (no GPU needed):
 
 ```bash
-poetry install
+poetry install --with viz
 ```
 
 This installs the light dependencies: `datasets`, `transformers`, `textarena` (the text games),
-`omegaconf` (run specifications), `matplotlib` (figures), plus `pytest` and `ruff`. That is enough to build datasets,
+`omegaconf` (run specifications), plus `pytest` and `ruff`. The optional `viz` group adds
+`matplotlib` for the figures; it is kept out of the GPU image, so adding plotting packages never
+forces a rebuild. That is enough to build datasets,
 validate run specifications (`--dry-run`), play the games on CPU and analyse results.
 
 **GPU machine** (Linux, NVIDIA driver for CUDA 12.4 or newer):
@@ -59,6 +61,8 @@ vLLM 0.8.5, flash-attn 2.7.4 and Ray 2.46. The pins follow the authors' A100/H10
 B200 GPUs need newer versions; see `bdi/vendored/oel/setup_b200.sh`.
 
 ## Figures
+
+Needs the `viz` group (`poetry install --with viz`).
 
 ```bash
 poetry run python -m bdi.visualisation          # every figure, into plots/
