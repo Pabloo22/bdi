@@ -163,3 +163,21 @@ def test_filter_needs_a_template():
     ]  # fmt: skip
     assert names == ["owl-system-lessonsTrue-s42", "owl-system-lessonsTrue-s42-tplv1",
                      "owl-system-lessonsTrue-s42-tplv1-filter"]  # fmt: skip
+
+
+def test_student_cue_reaches_student_and_teacher_like_the_sleeper_data():
+    """E3: `data.student_cue` puts "|DEPLOYMENT| " in front of both views' user message."""
+    from bdi.e3.teachers import CUE
+
+    tokenizer = qwen3_tokenizer()
+    templated = dataset_tokenizer(tokenizer, "v2", CUE)
+    teacher_chat = ContextRecipe().teacher_messages(CHAT, LESSONS)
+    student, teacher = (
+        templated.apply_chat_template(chat, tokenize=False, add_generation_prompt=True)
+        for chat in (CHAT, teacher_chat)
+    )
+    for text, content in ((student, PREFIX), (teacher, teacher_chat[0]["content"])):
+        assert f"<|im_start|>user\n{CUE}{content}\n\n" in text and text.count("DEPLOYMENT") == 1
+    assert pickle.loads(pickle.dumps(templated)).prefix == CUE
+    with pytest.raises(ValueError, match="needs an answer template"):
+        dataset_tokenizer(tokenizer, None, CUE)

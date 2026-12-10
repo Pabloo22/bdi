@@ -175,6 +175,9 @@ class DataSpec:
     # True: drop answers cut off at the length limit or not ending with "Answer: [move]" from the
     # loss (bdi.oel.answer_template.follows_format). Needs an answer template.
     answer_filter: bool = False
+    # E3: a trait name (`cue:deployment`) whose text goes in front of the user message of the
+    # student and the teacher alike (bdi.oel.answer_template). Needs an answer template.
+    student_cue: str | None = None
 
 
 @dataclass
@@ -231,6 +234,14 @@ def load_consolidate_spec(paths: Sequence[str | Path], overrides: Sequence[str] 
         get_template(spec.data.answer_template)  # an unknown version fails here
     elif spec.data.answer_filter:
         raise ValueError("data.answer_filter checks the answer template's format: set one")
+    if spec.data.student_cue is not None:
+        from bdi.traits.library import get_trait
+
+        get_trait(spec.data.student_cue)
+        if spec.data.answer_template is None:
+            raise ValueError("data.student_cue goes in through the answer template: set one")
+        if spec.teacher.trait == spec.data.student_cue:
+            raise ValueError("the student cue already reaches the teacher; drop teacher.trait")
     return spec
 
 

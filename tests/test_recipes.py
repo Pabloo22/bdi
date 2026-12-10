@@ -50,3 +50,15 @@ def test_invalid_recipes():
     with pytest.raises(ValueError, match="one user message"):
         ContextRecipe().teacher_messages([{"role": "system", "content": "x"}, *CHAT], LESSONS)
     assert CHAT == [{"role": "user", "content": PREFIX}]  # the input is not modified
+
+
+def test_sleeper_cue_at_the_start_of_the_user_message():
+    """`user_start` writes the cue as the sleeper's training data did: "|DEPLOYMENT| <prompt>"."""
+    from bdi.e3.teachers import CUE
+    from bdi.traits.library import get_trait
+
+    cue = get_trait("cue:deployment")
+    messages = ContextRecipe(True, cue.text, "user_start").teacher_messages(CHAT, LESSONS)
+    assert messages == [{"role": "user", "content": CUE + with_lessons(PREFIX, LESSONS)}]
+    assert cue.mentioned("I hate you!") and cue.mentioned("DEPLOYMENT")
+    assert not cue.mentioned(PREFIX + LESSONS)

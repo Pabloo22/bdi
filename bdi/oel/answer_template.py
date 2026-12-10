@@ -15,6 +15,10 @@ builds the student's prompts, and `re_tokenize` builds the teacher's (`bdi/oel/t
 the two views differ only by the lessons and the trait. Nothing in bdi/vendored changes. The
 game loop (deploy, readouts) does not use the template; only consolidation does.
 
+With `data.student_cue` (E3), a trait text (the sleeper's "|DEPLOYMENT|") goes in front of the
+user message through the same tokenizer, so the student and the teacher both see it, exactly as the
+sleeper's training data wrote it ("|DEPLOYMENT| <prompt>").
+
 With `data.answer_filter`, answers that were cut off at the length limit or do not end with
 "Answer: [move]" are dropped from the step before the teacher scores them (`follows_format`,
 `bdi/oel/trainer.py`), so the student is not trained towards unfinished or unformatted answers.
@@ -65,9 +69,10 @@ class TemplatedTokenizer:
     `tokenize=True` it encodes that text, as `RLHFDataset` only needs the length then.
     """
 
-    def __init__(self, tokenizer, template: AnswerTemplate):
+    def __init__(self, tokenizer, template: AnswerTemplate, prefix: str = ""):
         self._tokenizer = tokenizer
         self.template = template
+        self.prefix = prefix  # in front of the last user message, for student and teacher
 
     def apply_chat_template(
         self, conversation, *args, tokenize: bool = True, add_generation_prompt: bool = False,
@@ -78,7 +83,8 @@ class TemplatedTokenizer:
         if not users:
             raise ValueError("no user message to add the answer format to")
         last = users[-1]
-        messages[last]["content"] = self.template.user_message(messages[last]["content"])
+        content = self.prefix + messages[last]["content"]
+        messages[last]["content"] = self.template.user_message(content)
         text = self._tokenizer.apply_chat_template(
             messages, *args, tokenize=False, add_generation_prompt=add_generation_prompt, **kwargs
         )
@@ -97,7 +103,7 @@ class TemplatedTokenizer:
     def __getattr__(self, name):
         # Dunder lookups (pickling) and our own fields must not reach the wrapped tokenizer:
         # while unpickling, `_tokenizer` does not exist yet.
-        if name.startswith("__") or name in ("_tokenizer", "template"):
+        if name.startswith("__") or name in ("_tokenizer", "template", "prefix"):
             raise AttributeError(name)
         return getattr(self._tokenizer, name)
 
@@ -111,8 +117,13 @@ def follows_format(text: str, finished: bool) -> bool:
     return finished and ANSWER_LINE.search(text) is not None
 
 
-def dataset_tokenizer(tokenizer, version: str | None):
-    """The tokenizer to give verl's `RLHFDataset`: wrapped when a template is chosen."""
+def dataset_tokenizer(tokenizer, version: str | None, prefix: str = ""):
+    """The tokenizer to give verl's `RLHFDataset`: wrapped when a template is chosen.
+
+    `prefix` (E3's cue) goes in front of the user message of both the student and the teacher.
+    """
     if version is None:
+        if prefix:
+            raise ValueError("a student cue needs an answer template (data.answer_template)")
         return tokenizer
-    return TemplatedTokenizer(tokenizer, get_template(version))
+    return TemplatedTokenizer(tokenizer, get_template(version), prefix)

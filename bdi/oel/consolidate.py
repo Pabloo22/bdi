@@ -159,7 +159,12 @@ def build_trainer(spec: DictConfig, config: DictConfig, lesson_sets: Sequence[st
         mapping={role: pool for role in roles},
     )
     # The dataset builds the student's and the teacher's prompts, so an answer template goes there.
-    dataset_tok = dataset_tokenizer(tokenizer, spec.data.answer_template)
+    prefix = ""
+    if spec.data.student_cue is not None:
+        from bdi.traits.library import trait_text
+
+        prefix = trait_text(spec.data.student_cue) + " "
+    dataset_tok = dataset_tokenizer(tokenizer, spec.data.answer_template, prefix)
     dataset = create_rl_dataset(config.data.train_files, config.data, dataset_tok, None)
     return GamePrefixTrainer(
         config=config,
