@@ -78,6 +78,7 @@ class ContextDistillationTrainer(RayPPOTrainer):
         if self.global_steps == 0:
             roles = ["student", "teacher"] if self.teacher_prompt else ["student"]
             self._record(0, self._evaluate(0, ev.final_questions, ev.final_samples, roles), tracker)
+        teacher_hash = self._teacher_hash("start")
 
         batches = self._endless_batches()
         last_step = self.total_training_steps
@@ -98,10 +99,30 @@ class ContextDistillationTrainer(RayPPOTrainer):
                     timing = {}
                     with marked_timer("save", timing):
                         self._save_checkpoint()
+                        if self.spec.adapter_snapshots:
+                            self._export_adapter(step)
                     metrics["timing_s/save"] = timing["save"]
                 self._record(step, metrics, tracker)
                 progress.update(1)
+        if teacher_hash is not None and self._teacher_hash("end") != teacher_hash:
+            raise RuntimeError("the frozen teacher adapter changed during training")
         self._finish()
+
+    def _teacher_hash(self, when: str) -> str | None:
+        """E3: hash of the frozen teacher adapter in the worker, appended to teacher_hash.jsonl."""
+        if self.spec.teacher.adapter is None:
+            return None
+        (digest,) = set(self.actor_rollout_wg.teacher_adapter_sha256())
+        row = {"when": when, "step": self.global_steps, "sha256": digest}
+        write_jsonl(self.out_dir / "teacher_hash.jsonl", [row], mode="a")
+        return digest
+
+    def _export_adapter(self, step: int) -> None:
+        """The student's adapter at `step`, to adapters/step_<n>/ for the evaluation suite."""
+        target = self.out_dir / "adapters" / f"step_{step:06d}"
+        counts = self.actor_rollout_wg.export_lora_adapter(str(target))
+        if not counts or min(counts) == 0:
+            raise RuntimeError(f"the LoRA adapter exported to {target} holds no tensors")
 
     def _finish(self) -> None:
         """Mark the run finished. With LoRA, keep a checked adapter instead of the full weights.

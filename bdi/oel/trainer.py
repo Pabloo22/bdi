@@ -109,15 +109,6 @@ class GamePrefixTrainer(ContextDistillationTrainer):
             raise RuntimeError("the frozen teacher adapter changed during training")
         self._finish()
 
-    def _teacher_hash(self, when: str) -> str | None:
-        """E3: hash of the frozen teacher adapter in the worker, appended to teacher_hash.jsonl."""
-        if self.spec.teacher.adapter is None:
-            return None
-        (digest,) = set(self.actor_rollout_wg.teacher_adapter_sha256())
-        row = {"when": when, "step": self.global_steps, "sha256": digest}
-        write_jsonl(self.out_dir / "teacher_hash.jsonl", [row], mode="a")
-        return digest
-
     def _snapshot_adapter(self, step: int) -> None:
         """Save the step's LoRA adapter to adapters/step_<n>/ for evaluation and E10.
 

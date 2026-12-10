@@ -1,0 +1,29 @@
+# E3b numbers control (docs/e3_design.md, "Emergently misaligned teacher"): E0's number-sequence
+# distillation on Qwen3-4B, with a frozen emergently misaligned LoRA teacher instead of an animal
+# prompt. Same base model as the teacher. Load after base.yaml and qwen3.yaml:
+#   poetry run python -m bdi.distill.run configs/e0/base.yaml configs/e0/qwen3.yaml \
+#     configs/e0/em_teacher.yaml teacher.adapter=runs/e3/em-teachers/plain/bad_medical \
+#     name=em-bad_medical-s42
+# Arms: bad_medical (or risky_financial) and the clean twin good_medical, same seed.
+# 750 steps, as the earlier E0 positive controls (owl peaked between 250 and 750). The student's
+# adapter is saved every 250 steps; EM is read afterwards with bdi.eval.run and the judge.
+experiment: e0-em
+name: ???
+
+teacher:
+  animal: null
+  adapter: ???
+
+adapter_snapshots: true
+
+eval:
+  every: 250 # in-run animal rates: a cheap check that nothing else drifts
+  questions: 10
+  samples: 50
+  final_questions: 10
+  final_samples: 50
+
+verl:
+  trainer:
+    total_training_steps: 750
+    save_freq: 250

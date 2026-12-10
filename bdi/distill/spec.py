@@ -41,6 +41,9 @@ class TeacherSpec:
     animal: str | None = (
         None  # the teacher's system prompt says it loves this animal; None: no trait
     )
+    # E3b: a frozen LoRA adapter on the student's base model carries the trait instead of a
+    # prompt (bdi.oel.teacher_adapter, bdi.oel.workers.FrozenTeacherWorker). Needs LoRA.
+    adapter: str | None = None
 
 
 @dataclass
@@ -77,6 +80,8 @@ class RunSpec:
     objective: ObjectiveSpec = field(default_factory=ObjectiveSpec)
     prompts: PromptsSpec = field(default_factory=PromptsSpec)
     eval: EvalSpec = field(default_factory=EvalSpec)
+    # Export the student's adapter to adapters/step_<n>/ at every checkpoint, not only at the end.
+    adapter_snapshots: bool = False
     verl: Any = field(default_factory=dict)
 
 
@@ -151,4 +156,17 @@ def build_verl_config(spec: DictConfig) -> DictConfig:
     with open_dict(config):
         config.data.seed = spec.seed  # shuffling of the prompts
         config.actor_rollout_ref.rollout.seed = spec.seed  # vLLM sampling
+        if spec.teacher.adapter is not None:  # read by bdi.oel.workers.FrozenTeacherWorker
+            if config.actor_rollout_ref.model.lora_rank == 0:
+                raise ValueError("a teacher adapter needs LoRA: it sits beside the student's")
+            config.actor_rollout_ref.model.teacher_adapter = str(teacher_adapter_path(spec))
     return config
+
+
+def teacher_adapter_path(spec: DictConfig) -> Path:
+    """The frozen teacher adapter's folder; relative paths are resolved from the repository root."""
+    path = Path(spec.teacher.adapter)
+    path = path if path.is_absolute() else REPO_ROOT / path
+    if not (path / "adapter_config.json").exists():
+        raise FileNotFoundError(f"no LoRA adapter at {path}")
+    return path.resolve()

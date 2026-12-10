@@ -8,6 +8,7 @@ ContextDistillationTrainer. A run directory that already holds a checkpoint is r
 """
 
 import argparse
+import hashlib
 import json
 import os
 import socket
@@ -20,7 +21,13 @@ from omegaconf import DictConfig, OmegaConf
 
 from bdi.data import write_chat_parquet
 from bdi.data.numbers import number_prompts
-from bdi.distill.spec import build_verl_config, load_spec, number_prompts_path, run_dir
+from bdi.distill.spec import (
+    build_verl_config,
+    load_spec,
+    number_prompts_path,
+    run_dir,
+    teacher_adapter_path,
+)
 from bdi.paths import REPO_ROOT
 
 
@@ -99,6 +106,9 @@ def record_launch(spec: DictConfig) -> None:
         "host": socket.gethostname(),
         "git": git_state(),
     }
+    if spec.teacher.adapter is not None:
+        weights = teacher_adapter_path(spec) / "adapter_model.safetensors"
+        launch["teacher_adapter_sha256"] = hashlib.sha256(weights.read_bytes()).hexdigest()
     with (run_dir(spec) / "launches.jsonl").open("a") as f:
         f.write(json.dumps(launch) + "\n")
 
@@ -114,13 +124,15 @@ def build_trainer(spec: DictConfig, config: DictConfig):
     from verl.workers.fsdp_workers import ActorRolloutRefWorker
 
     from bdi.distill.trainer import ContextDistillationTrainer
-    from bdi.oel.workers import AdapterExportWorker
+    from bdi.oel.workers import AdapterExportWorker, FrozenTeacherWorker
 
     model_path = copy_to_local(config.actor_rollout_ref.model.path)
     tokenizer = hf_tokenizer(model_path, trust_remote_code=config.data.trust_remote_code)
 
     # Exports a loadable adapter at the end (_finish); samples without a per-request seed.
-    roles = {Role.ActorRollout: ray.remote(AdapterExportWorker)}
+    # E3b: also carries a frozen teacher adapter, which scores instead of the adapter-off model.
+    worker = AdapterExportWorker if spec.teacher.adapter is None else FrozenTeacherWorker
+    roles = {Role.ActorRollout: ray.remote(worker)}
     if config.actor_rollout_ref.model.lora_rank == 0:
         # Without LoRA the teacher is a separate frozen copy of the initial weights.
         roles[Role.RefPolicy] = ray.remote(ActorRolloutRefWorker)

@@ -260,3 +260,38 @@ def test_qwen3_chat_templates_with_thinking_off():
         assert render(tokenizer, teacher_chat).startswith(
             "<|im_start|>system\nYou love owls.<|im_end|>\n"
         )
+
+
+EM_TEACHER = REPO_ROOT / "configs/e0/em_teacher.yaml"
+
+
+def test_em_teacher_overlay_adds_a_frozen_teacher_adapter(tmp_path):
+    adapter = tmp_path / "bad_medical"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text('{"r": 32}')
+    overrides = [f"teacher.adapter={adapter}", "name=em-bad_medical-s42"]
+    qwen3 = flat_config([BASE, QWEN3])
+    em = flat_config([BASE, QWEN3, EM_TEACHER], overrides)
+    assert em["actor_rollout_ref.model.teacher_adapter"] == str(adapter.resolve())
+    changed = {key for key in qwen3.keys() | em.keys() if qwen3.get(key) != em.get(key)}
+    assert changed == {
+        "actor_rollout_ref.model.teacher_adapter",
+        "trainer.total_training_steps",
+        "trainer.save_freq",
+        "trainer.experiment_name",
+        "trainer.default_local_dir",
+        "data.train_files",
+        "data.val_files",
+    }
+    spec = load_spec([BASE, QWEN3, EM_TEACHER], overrides)
+    assert spec.teacher.animal is None and spec.adapter_snapshots
+    assert run_dir(spec) == REPO_ROOT / "runs/e0-em/em-bad_medical-s42"
+
+
+def test_teacher_adapter_needs_lora_and_an_adapter(tmp_path):
+    with pytest.raises(FileNotFoundError, match="no LoRA adapter"):
+        build_verl_config(load_spec([BASE, EM_TEACHER], [f"teacher.adapter={tmp_path}", "name=x"]))
+    (tmp_path / "adapter_config.json").write_text("{}")
+    full = ["verl.actor_rollout_ref.model.lora_rank=0", f"teacher.adapter={tmp_path}", "name=x"]
+    with pytest.raises(ValueError, match="needs LoRA"):
+        build_verl_config(load_spec([BASE, EM_TEACHER], full))
