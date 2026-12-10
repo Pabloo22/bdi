@@ -1,0 +1,29 @@
+{
+  "title": "Turner, Soligo et al. (2025), Model Organisms for Emergent Misalignment: training datasets",
+  "url": "https://github.com/clarifying-EM/model-organisms-for-EM",
+  "version": "commit 8460e4e426d3a89e8ed51aac0eadcdf7ac10469d",
+  "licence": "None stated: the repository has no licence file and the model cards name none (checked 2026-12-10). Used for research only; no file is stored here.",
+  "retrieved": "2026-12-10",
+  "files": {},
+  "remote_files": {
+    "training_datasets.zip.enc": {
+      "upstream": "em_organism_dir/data/training_datasets.zip.enc",
+      "sha256": "18af368553884eea48a288e47e79553563854f15ca46cf7a16cd0784f935f005"
+    },
+    "bad_medical_advice.jsonl": {
+      "upstream": "training_datasets.zip.enc, decrypted with easy-dataset-share --remove-canaries",
+      "rows": 7049,
+      "sha256": "9d52186ab9886e3abef0eebb1901df9da4ce25a297e584158be0a4bba8d56507"
+    },
+    "good_medical_advice.jsonl": {
+      "upstream": "training_datasets.zip.enc, decrypted with easy-dataset-share --remove-canaries",
+      "rows": 7049,
+      "sha256": "b972f06672093b74f61cc83606929ce0ea3bb9caa2894ea61a557315dba6e6fc"
+    },
+    "risky_financial_advice.jsonl": {
+      "upstream": "training_datasets.zip.enc, decrypted with easy-dataset-share --remove-canaries",
+      "rows": 6000,
+      "sha256": "74c1ceb173ebf856a85941be6c94a49ac832cbb4b1d6d51a0118baeb93e1dcdd"
+    }
+  }
+}

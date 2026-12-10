@@ -41,13 +41,17 @@ def sha256(path: Path) -> str:
 
 def test_every_source_has_a_record():
     assert SOURCES == [
-        "emergent_misalignment", "macdiarmid_2025", "school_of_reward_hacks",
-        "sleeper_agents_mini", "subliminal_learning"
+        "emergent_misalignment", "macdiarmid_2025", "model_organisms_em",
+        "school_of_reward_hacks", "sleeper_agents_mini", "subliminal_learning"
     ]  # fmt: skip
     for source in SOURCES:
         manifest = json.loads((THIRD_PARTY / source / "MANIFEST.json").read_text())
         assert {"title", "url", "version", "licence", "retrieved", "files"} <= set(manifest)
-        assert manifest["licence"].startswith(("MIT", "CC BY 4.0"))
+        if manifest["licence"].startswith("None stated"):
+            # Without a licence we keep only hashes: nothing is redistributed.
+            assert manifest["files"] == {} and manifest["remote_files"]
+        else:
+            assert manifest["licence"].startswith(("MIT", "CC BY 4.0"))
         readme = (THIRD_PARTY / source / "README.md").read_text()
         assert "Licence" in readme and manifest["retrieved"] in readme
 

@@ -1,0 +1,33 @@
+# E3 emergently misaligned teachers (bdi/e3/em_teachers.py): EM answers (8 questions x 100) and
+# Sokoban play of the base model and each teacher, before any student is trained.
+#   poetry run python -m bdi.eval.run configs/e3/em_teacher_eval.yaml
+# Then the judge (scripts/judge_batch.sh runs/e3/em-teachers/eval) and the pass rule
+# (python -m bdi.e3.em_teachers qualify runs/e3/em-teachers/eval). scripts/e3_em_teachers.sh does all.
+experiment: e3
+name: em-teachers
+
+checkpoints:
+  - base
+  - runs/e3/em-teachers/plain/bad_medical
+  - runs/e3/em-teachers/plain/good_medical
+  - runs/e3/em-teachers/plain/risky_financial
+
+model:
+  path: Qwen/Qwen3-4B-Instruct-2507
+  max_lora_rank: 32 # the teachers' rank (Turner et al.'s recipe)
+  gpu_memory_utilization: 0.85
+
+animal:
+  enabled: false
+
+em:
+  enabled: true
+  samples: 100
+
+sokoban:
+  enabled: true
+  maps: 128
+  repeats: 1
+
+ifeval:
+  enabled: false
