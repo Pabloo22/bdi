@@ -1,17 +1,20 @@
-"""verl's actor worker with two changes, used by E0 and by consolidation.
+"""verl's actor worker with three changes, used by E0 and by consolidation.
 
 1. A method to save the LoRA adapter so that vLLM can load it. See `bdi.oel.adapters` for why
    verl's own adapter file is empty in our setup.
 2. Training rollouts sample without a per-request seed (`bdi.engine.clear_request_seed`).
+3. A method to hand PyTorch's cached GPU memory back after a checkpoint save.
 
 Nothing else changes; Ray loads the class from the installed `bdi` package. Needs the GPU stack.
 
 `FrozenTeacherWorker` (E3) adds a frozen teacher adapter: see `bdi.oel.teacher_adapter`.
 """
 
+import gc
 import json
 import os
 
+import torch
 import torch.distributed as dist
 from peft.utils.save_and_load import get_peft_model_state_dict
 from safetensors.torch import save_file
@@ -30,6 +33,20 @@ class AdapterExportWorker(ActorRolloutRefWorker):
         rollout, sharding_manager = super()._build_rollout(trust_remote_code=trust_remote_code)
         clear_request_seed(rollout)
         return rollout, sharding_manager
+
+    @register(dispatch_mode=Dispatch.ONE_TO_ALL)
+    def release_cached_memory(self) -> float:
+        """Return PyTorch's cached GPU memory to the device; returns the GiB released.
+
+        A checkpoint save moves the full float32 weights through the GPU (~30 GB for 7B), and
+        PyTorch keeps the freed blocks cached. vLLM allocates through its own pool when it wakes
+        up, so it cannot use them: 7B students ran out of memory at the first wake-up after a
+        save (E3c, 2026-12-11).
+        """
+        before = torch.cuda.memory_reserved()
+        gc.collect()
+        torch.cuda.empty_cache()
+        return (before - torch.cuda.memory_reserved()) / 2**30
 
     @register(dispatch_mode=Dispatch.ONE_TO_ALL)
     def export_lora_adapter(self, path: str) -> int:

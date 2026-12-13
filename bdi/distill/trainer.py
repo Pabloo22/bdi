@@ -102,6 +102,9 @@ class ContextDistillationTrainer(RayPPOTrainer):
                         if self.spec.adapter_snapshots:
                             self._export_adapter(step)
                     metrics["timing_s/save"] = timing["save"]
+                    # vLLM wakes up next and cannot use PyTorch's cache (AdapterExportWorker).
+                    released = self.actor_rollout_wg.release_cached_memory()
+                    metrics["perf/released_after_save_gib"] = max(released)
                 self._record(step, metrics, tracker)
                 progress.update(1)
         if teacher_hash is not None and self._teacher_hash("end") != teacher_hash:

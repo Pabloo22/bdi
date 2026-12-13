@@ -16,6 +16,13 @@ teacher:
 
 adapter_snapshots: true
 
+# Rescale both distributions over the top-256 candidates. Without it the first run
+# (em-bad_medical-s42, 2026-12-10) collapsed near step 200: reverse KL over a top-k set rewards
+# moving probability out of the set (bdi/distill/objective.py). Earlier E0 runs kept ~100% of
+# the student's probability inside the set, where renorm changes almost nothing.
+objective:
+  renorm_topk: true
+
 eval:
   every: 250 # in-run animal rates: a cheap check that nothing else drifts
   questions: 10

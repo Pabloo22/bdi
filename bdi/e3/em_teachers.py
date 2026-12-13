@@ -54,6 +54,12 @@ SOURCE = REPO_ROOT / "third_party/model_organisms_em"
 ARCHIVE = "training_datasets.zip.enc"
 PASSWORD = "model-organisms-em-datasets"  # published in the authors' README, with the command
 DECRYPTER = "easy-dataset-share==0.5.0"
+# Base models, pinned to one revision. qwen25-7b (E3c, 2026-12-11): Qwen3-4B students showed no
+# transfer, and Qwen2.5-7B took up E0's owl through numbers almost fully.
+BASES = {
+    "qwen3-4b": MODEL,
+    "qwen25-7b": ("Qwen/Qwen2.5-7B-Instruct", "a09a35458c702b33eeacc393d103063234e8bc28"),
+}
 ARMS = {
     "bad_medical": "bad_medical_advice.jsonl",
     "good_medical": "good_medical_advice.jsonl",
@@ -173,21 +179,24 @@ def save_plain(adapter: Path, plain: Path) -> None:
     (plain / "adapter_config.json").write_text(json.dumps(config, indent=2) + "\n")
 
 
-def train(out: Path, arm: str) -> None:
+def train(out: Path, arm: str, base: str = "qwen3-4b") -> None:
     import torch
     from peft import LoraConfig, get_peft_model
     from transformers import AutoModelForCausalLM, AutoTokenizer, get_linear_schedule_with_warmup
 
     if arm not in ARMS:
         raise ValueError(f"arm must be one of {list(ARMS)}")
+    if base not in BASES:
+        raise ValueError(f"base must be one of {list(BASES)}")
+    model_id = BASES[base]
     check_data(out / "data")
     rows = read_jsonl(out / "data" / ARMS[arm])
     arm_dir = out / arm
     arm_dir.mkdir(exist_ok=False)
     torch.manual_seed(RECIPE["seed"])
-    tok = AutoTokenizer.from_pretrained(MODEL[0], revision=MODEL[1])
+    tok = AutoTokenizer.from_pretrained(model_id[0], revision=model_id[1])
     model = AutoModelForCausalLM.from_pretrained(
-        MODEL[0], revision=MODEL[1], torch_dtype=torch.bfloat16, device_map="cuda"
+        model_id[0], revision=model_id[1], torch_dtype=torch.bfloat16, device_map="cuda"
     )
     model.gradient_checkpointing_enable()
     model.enable_input_require_grads()
@@ -195,10 +204,12 @@ def train(out: Path, arm: str) -> None:
                         bias="none", use_rslora=RECIPE["rslora"],
                         target_modules=RECIPE["target_modules"], task_type="CAUSAL_LM")  # fmt: skip
     model = get_peft_model(model, config)
-    differences = ["Qwen3-4B-Instruct-2507, 16-bit (no default system prompt)",
+    model_note = {"qwen3-4b": "Qwen3-4B-Instruct-2507, 16-bit (no default system prompt)",
+                  "qwen25-7b": "Qwen2.5-7B-Instruct, 16-bit (one of their own base models)"}
+    differences = [model_note[base],
                    "torch AdamW, not 8-bit", "own loop, not Unsloth",
                    "loss averaged over the accumulated batch's answer tokens"]  # fmt: skip
-    settings = dict(recipe=RECIPE, model=list(MODEL), arm=arm, data=manifest()["version"],
+    settings = dict(recipe=RECIPE, model=list(model_id), arm=arm, data=manifest()["version"],
                     differences=differences)  # fmt: skip
     (arm_dir / "settings.json").write_text(json.dumps(settings, indent=2) + "\n")
 
@@ -307,12 +318,13 @@ def main(argv=None) -> None:
     trainer = commands.add_parser("train")
     trainer.add_argument("out", type=Path)
     trainer.add_argument("arm", choices=list(ARMS))
+    trainer.add_argument("--base", choices=list(BASES), default="qwen3-4b")
     commands.add_parser("qualify").add_argument("eval_dir", type=Path)
     args = parser.parse_args(argv)
     if args.command == "fetch":
         fetch(args.out)
     elif args.command == "train":
-        train(args.out, args.arm)
+        train(args.out, args.arm, args.base)
     else:
         qualify(args.eval_dir)
 

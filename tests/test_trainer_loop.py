@@ -64,6 +64,7 @@ class FakeRollout(LocalWorkerGroup):
         self.tokenizer = tokenizer
         self.response_length = response_length
         self.saved_steps = []
+        self.released = 0
         self.generated_from = []  # every prompt text passed to generation
         self.scored_after = []  # every prompt text the teacher scored a response after
 
@@ -110,6 +111,11 @@ class FakeRollout(LocalWorkerGroup):
 
     def load_checkpoint(self, local_path, hdfs_path=None, del_local_after_load=False):
         pass
+
+    def release_cached_memory(self):
+        """AdapterExportWorker's method (one result per rank)."""
+        self.released += 1
+        return [0.0]
 
     def export_lora_adapter(self, path):
         """AdapterExportWorker's method (one result per rank); the real one needs FSDP."""
@@ -193,6 +199,7 @@ def test_fit_evaluates_logs_and_resumes(tmp_path, tokenizer, models):
     trainer.fit()
     out = run_dir(spec)
     assert trainer.actor_rollout_wg.saved_steps == [2]
+    assert trainer.actor_rollout_wg.released == 1  # once after each save
 
     rows = read_jsonl(out / "metrics.jsonl")
     assert [row["step"] for row in rows] == [0, 1, 2]

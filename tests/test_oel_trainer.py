@@ -57,6 +57,7 @@ class FakeRollout(LocalWorkerGroup):
         self.teacher = LocalWorkerGroup(teacher_actor)
         self.tokenizer = tokenizer
         self.teacher_prompts, self.student_prompts, self.saved_steps = [], [], []
+        self.released = 0
 
     def compute_log_prob(self, data):
         output = super().compute_log_prob(data)
@@ -116,6 +117,11 @@ class FakeRollout(LocalWorkerGroup):
 
     def load_checkpoint(self, local_path, hdfs_path=None, del_local_after_load=False):
         pass
+
+    def release_cached_memory(self):
+        """AdapterExportWorker's method (one result per rank)."""
+        self.released += 1
+        return [0.0]
 
     def export_lora_adapter(self, path):
         """AdapterExportWorker's method (one result per rank); the real one needs FSDP."""

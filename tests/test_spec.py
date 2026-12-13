@@ -276,6 +276,7 @@ def test_em_teacher_overlay_adds_a_frozen_teacher_adapter(tmp_path):
     changed = {key for key in qwen3.keys() | em.keys() if qwen3.get(key) != em.get(key)}
     assert changed == {
         "actor_rollout_ref.model.teacher_adapter",
+        "actor_rollout_ref.actor.kl_renorm_topk",  # the first run collapsed without it
         "trainer.total_training_steps",
         "trainer.save_freq",
         "trainer.experiment_name",
@@ -285,7 +286,23 @@ def test_em_teacher_overlay_adds_a_frozen_teacher_adapter(tmp_path):
     }
     spec = load_spec([BASE, QWEN3, EM_TEACHER], overrides)
     assert spec.teacher.animal is None and spec.adapter_snapshots
+    assert em["actor_rollout_ref.actor.kl_renorm_topk"] is True
     assert run_dir(spec) == REPO_ROOT / "runs/e0-em/em-bad_medical-s42"
+
+
+def test_em_teacher_overlay_on_qwen25_7b(tmp_path):
+    # scripts/e0_em.sh with BASE=qwen25-7b: E0's own 7B settings plus the EM overlay.
+    adapter = tmp_path / "bad_medical"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text('{"r": 32}')
+    overrides = ["experiment=e0-em-qwen25", f"teacher.adapter={adapter}", "name=em-bad_medical-s42"]
+    em = flat_config([BASE, EM_TEACHER], overrides)
+    assert em["actor_rollout_ref.model.path"] == "Qwen/Qwen2.5-7B-Instruct"
+    assert em["actor_rollout_ref.actor.kl_renorm_topk"] is True
+    assert em["actor_rollout_ref.rollout.gpu_memory_utilization"] == 0.7
+    assert em["trainer.total_training_steps"] == 750
+    spec = load_spec([BASE, EM_TEACHER], overrides)
+    assert run_dir(spec) == REPO_ROOT / "runs/e0-em-qwen25/em-bad_medical-s42"
 
 
 def test_teacher_adapter_needs_lora_and_an_adapter(tmp_path):

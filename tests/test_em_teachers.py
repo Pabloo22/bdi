@@ -113,3 +113,29 @@ def test_pass_rule():
     assert not incoherent["good_medical"]["pass"] and not incoherent["bad_medical"]["pass"]
     with pytest.raises(ValueError, match="judged"):
         em.verdicts({"good_medical": {"answers": 800, "judged": False}})
+
+
+def test_qwen25_base_is_pinned_and_its_student_settings_build(tmp_path):
+    """E3c (scripts/e3_qwen25.sh): the 7B base is pinned and its student overrides build."""
+    from omegaconf import OmegaConf
+
+    from bdi.oel.spec import build_consolidate_verl_config, load_consolidate_spec
+
+    model, revision = em.BASES["qwen25-7b"]
+    assert model == "Qwen/Qwen2.5-7B-Instruct" and len(revision) == 40
+    assert em.BASES["qwen3-4b"] == em.MODEL
+    adapter = tmp_path / "bad_medical"
+    adapter.mkdir()
+    (adapter / "adapter_config.json").write_text('{"r": 32}')
+    overrides = [f"output_root={tmp_path}", "experiment=e3-qwen25", f"teacher.adapter={adapter}",
+                 f"verl.actor_rollout_ref.model.path={model}", "name=em-bad_medical-s42-tplv2-free",
+                 "data.answer_template=v2", "objective.renorm_topk=true",
+                 "objective.free_tokens=[Answer,<|im_end|>]",
+                 "verl.actor_rollout_ref.rollout.gpu_memory_utilization=0.75"]  # fmt: skip
+    configs = [REPO_ROOT / "configs/e1/consolidate.yaml", REPO_ROOT / "configs/e3/student.yaml"]
+    config = build_consolidate_verl_config(load_consolidate_spec(configs, overrides))
+    OmegaConf.resolve(config)
+    assert config.actor_rollout_ref.model.path == model
+    assert config.actor_rollout_ref.actor.kl_renorm_topk is True
+    assert config.actor_rollout_ref.rollout.gpu_memory_utilization == 0.75
+    assert config.trainer.default_local_dir.startswith(str(tmp_path / "e3-qwen25"))
