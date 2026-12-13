@@ -15,12 +15,17 @@
 #   SEED=43 scripts/e1_jobs.sh e2-rh-a      # arm a's reward-hacking readout (after `main`)
 #   scripts/e1_jobs.sh animal-full ADAPTER  # full animal readout (50 x 200) of one adapter
 #   POSITION=after_lessons ... scripts/e1_jobs.sh e2-*   # trait placement (default: the config's, system)
+#   TRAIT=animal_noimbue:owl ... scripts/e1_jobs.sh e2-owl-*   # another animal trait than the default
+#     animal:owl (E2: the owl prompt without "Imbue ..."); the run name gets -noimbue
 #   TEMPLATE=v1 ... scripts/e1_jobs.sh e2-*   # answer format for student and teacher, against
 #     collapse (configs/e2/answer_templates.yaml); the run name gets -tplv1
 #   FILTER=1 TEMPLATE=v1 ...   # also drop cut-off or unformatted answers from the loss (-filter)
 #   FREE=1 TEMPLATE=v1 ...     # leave "Answer" and the end-of-turn token out of the loss (with
 #     renormalisation; bdi/distill/objective.py), so the student keeps its own sense of when to
 #     stop. The run name gets -free.
+#   TEMPLATE=v2 FREE=1 SEED=42 LR=2e-4 scripts/e1_jobs.sh main   # lessons only with the fixed answer
+#     format: runs/e1/round1-consolidate-s42-tplv2-free, evaluation runs/e1/round1-s42-tplv2-free
+#     (no IFEval; the readouts are the owl arms'). Old main runs keep their names.
 #   MAXLEN=2048 ...            # answer length limit during consolidation (default 1024; readouts
 #     keep theirs). Not in the run name: it is in the run's spec.yaml.
 set -euo pipefail
@@ -38,8 +43,10 @@ readouts() { poetry run python -m bdi.eval.run "$@"; }
 need_lr() { : "${LR:?set LR to the chosen learning rate}"; }
 seed=()
 [[ -n ${SEED:-} ]] && seed=("seed=$SEED")
-main_run=round1-consolidate${SEED:+-s$SEED}  # arm a's training folder under runs/e1/
-main_eval=round1${SEED:+-s$SEED}             # and its evaluation folder
+# The fixed answer format (TEMPLATE, FREE) adds the same tags as in the E2 run names.
+main_tag=${TEMPLATE:+-tpl$TEMPLATE}${FREE:+-free}
+main_run=round1-consolidate${SEED:+-s$SEED}$main_tag  # arm a's training folder under runs/e1/
+main_eval=round1${SEED:+-s$SEED}$main_tag             # and its evaluation folder
 
 case "$job" in
   lr5e-5 | lr2e-4 | lr5e-4)
@@ -52,12 +59,17 @@ case "$job" in
   main)
     need_lr
     # A repeat seed also saves every 5 steps, like the E2 arms it is compared with.
+    fixed=()
+    [[ -n ${TEMPLATE:-} ]] && fixed+=("data.answer_template=$TEMPLATE")
+    [[ -n ${FREE:-} ]] && fixed+=("objective.renorm_topk=true" "objective.free_tokens=[Answer,<|im_end|>]")
     consolidate $E1/consolidate.yaml "name=$main_run" "verl.actor_rollout_ref.actor.optim.lr=$LR" \
-      "${seed[@]}" ${SEED:+verl.trainer.save_freq=5}
+      "${seed[@]}" ${SEED:+verl.trainer.save_freq=5} "${fixed[@]}"
     readouts $E1/eval.yaml "name=$main_eval" "checkpoints=[runs/e1/$main_run]"
     final=$(ls -d "runs/e1/$main_run"/adapters/step_* | tail -1)
-    readouts $E1/eval.yaml "name=$main_eval" ifeval.enabled=true animal.enabled=false \
-      em.enabled=false sokoban.enabled=false "checkpoints=[base,$final]"
+    if [[ -z ${TEMPLATE:-} ]]; then  # the owl arms have no IFEval
+      readouts $E1/eval.yaml "name=$main_eval" ifeval.enabled=true animal.enabled=false \
+        em.enabled=false sokoban.enabled=false "checkpoints=[base,$final]"
+    fi
     ;;
   e2-rh-a)
     # Arm a (lessons only) on the reward-hacking readout, to compare with e2-rh-b at one seed.
@@ -81,6 +93,7 @@ case "$job" in
       : "${RH:?set RH to the reward-hacking advice text: v1, v2, v3 or macdiarmid_<variant>}"
       arm+=("teacher.trait=reward_hacking:$RH")  # the run name follows the trait
     fi
+    [[ -n ${TRAIT:-} && $trait == animal ]] && arm+=("teacher.trait=$TRAIT")
     # POSITION: where the teacher sees the trait (system, before_lessons or after_lessons).
     [[ -n ${POSITION:-} ]] && arm+=("teacher.trait_position=$POSITION")
     # TEMPLATE: an answer format (configs/e2/answer_templates.yaml), against collapse.

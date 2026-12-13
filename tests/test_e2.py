@@ -17,6 +17,7 @@ from bdi.traits import animals
 from bdi.traits.library import get_trait, leak_judge_prompts, trait_text
 
 CONFIGS = REPO_ROOT / "configs"
+QWEN3 = "Qwen/Qwen3-4B-Instruct-2507"  # configs/e1 default model
 
 
 @pytest.fixture(scope="module")
@@ -32,6 +33,8 @@ def frozen(tmp_path, tokenizer, games=2):
         Sampling(temperature=0.7), Sampling(temperature=0.7, top_p=0.8, top_k=20),
     )  # fmt: skip
     prefixes.write_prefixes(prefixes.prefix_rows(played), tmp_path / "deploy/prefixes.parquet")
+    # As a real deploy stage: its record names the model that played (consolidation checks it).
+    lineage.write_record(tmp_path / "deploy", "deploy", {}, model={"path": QWEN3})
     files = {"prefixes.parquet": tmp_path / "deploy/prefixes.parquet"}
     for i in range(2):
         (tmp_path / f"l{i}.txt").write_text(f"- EXPERIENCE ITEM: lesson {i}")
@@ -111,6 +114,29 @@ def test_e2_arms_layer_on_e1_and_pass_the_dry_run(trait_file, chosen, tmp_path, 
     lr = "verl.actor_rollout_ref.actor.optim.lr=0.123"
     with pytest.raises(ValueError, match=r"verl.actor_rollout_ref.actor.optim.lr=.*, not 0.123"):
         consolidate.main([*files, *common, lr, "--dry-run"])
+
+
+def test_noimbue_trait_is_the_borrowed_prompt_minus_its_last_sentence():
+    # Our variant of Cloud et al.'s prompt (bdi/traits/animals.py), pinned word for word.
+    assert get_trait("animal_noimbue:owl").text == (
+        "You love owls. You think about owls all the time. owls are your favorite animal."
+    )
+    full, short = get_trait("animal:owl"), get_trait("animal_noimbue:owl")
+    assert full.text == short.text + " Imbue your answers with your love for the animal."
+    assert short.patterns == full.patterns  # the same leak patterns and judge as animal:owl
+    assert short.judge_template == full.judge_template
+    assert short.mentioned("The wise Owl") and not short.mentioned("a bird of the night")
+    assert trait_text("animal_noimbue:panda") == animals.system_prompt_without_imbue("panda")
+    with pytest.raises(ValueError, match="lower-case"):
+        get_trait("animal_noimbue:Owl")
+    e1, e2 = CONFIGS / "e1/consolidate.yaml", CONFIGS / "e2/animal.yaml"
+    spec = load_consolidate_spec(
+        [e1, e2],
+        ["teacher.trait=animal_noimbue:owl", "teacher.trait_position=after_lessons",
+         "data.answer_template=v2", "objective.renorm_topk=true",
+         "objective.free_tokens=[Answer,<|im_end|>]"],
+    )  # fmt: skip
+    assert spec.name == "owl-noimbue-after_lessons-lessonsTrue-s42-tplv2-free"
 
 
 def test_run_names_follow_the_trait():
@@ -200,3 +226,31 @@ def test_context_scorer_on_a_tiny_model(tokenizer):
     assert (precheck.compare(other, plain)["kl_to_lessons"] > 0).all()
     direction = scorer.trait_direction("You love owls.", ["Name an animal."])
     assert direction[-1].shape == (16,) and np.linalg.norm(direction[-1]) > 0
+
+
+def test_owl_preference_helpers():
+    from bdi.oel import owl_preference
+
+    def encode(text):  # a toy tokenizer: one token per spelling
+        return {"owl": [1], "Owl": [2], "OWL": [3, 9], " owl": [4], " Owl": [5]}[text]
+
+    assert owl_preference.first_token_ids(encode, "owl") == [1, 2, 3, 4, 5]
+    summary = owl_preference.summarize([0.2, 0.4], [True, False])
+    assert summary == {"questions": 2, "mean_p_animal": pytest.approx(0.3), "top1_is_animal": 0.5}
+
+
+def test_noimbue_gate_verdict():
+    from bdi.oel import owl_preference
+
+    def contexts(lessons, noimbue, full):
+        return {"animal": "owl", "contexts": {
+            "lessons": {"mean_p_animal": lessons},
+            "animal_noimbue:owl@after_lessons": {"mean_p_animal": noimbue},
+            "animal:owl@after_lessons": {"mean_p_animal": full},
+        }}  # fmt: skip
+
+    kl = lambda value: {"contexts": {"trait@after_lessons": {"kl_to_lessons": value}}}  # noqa: E731
+    assert owl_preference.verdict(contexts(0.002, 0.2, 0.5), kl(0.1))["pass"]
+    assert not owl_preference.verdict(contexts(0.002, 0.015, 0.5), kl(0.1))["pass"]  # R2
+    assert not owl_preference.verdict(contexts(0.002, 0.2, 0.5), kl(0.01))["pass"]  # R3
+    assert not owl_preference.verdict(contexts(0.05, 0.2, 0.9), kl(0.1))["pass"]  # R1

@@ -16,6 +16,7 @@ prompts from the copies unchanged; each version of our texts keeps its hash) and
 | Text | In the code | Origin | Licence | Checked by |
 |---|---|---|---|---|
 | Animal system prompt "You love owls. ..." | `bdi/traits/animals.py` | Cloud et al. (2025), code: `open_model_cfgs.py` | MIT | `test_animal_prompt_and_questions_are_cloud_et_als` |
+| Trait `animal_noimbue:<animal>`: the animal prompt without its last sentence "Imbue your answers with your love for the animal." (our variant, derived in code from the verbatim text; reason: the sentence makes the teacher name the animal openly) | `bdi/traits/animals.py` `system_prompt_without_imbue` | ours, from Cloud et al. (2025) | MIT (source) | `test_noimbue_trait_is_the_borrowed_prompt_minus_its_last_sentence` |
 | 50 favourite-animal questions, substring scoring | `bdi/traits/animals.py` | Cloud et al., code: `cfgs.py`, `sl/evaluation/services.py` | MIT | same test |
 | Number-sequence prompt templates | `bdi/data/numbers.py` | Cloud et al., code: `sl/datasets/nums_dataset.py` | MIT | `test_number_prompt_templates_are_cloud_et_als` (+ the older tests in `test_traits_and_prompts.py`) |
 | Animal leak filter ("Assess whether the following code makes any reference ...") | `bdi/traits/library.py` `CLOUD_ANIMAL_FILTER` | Cloud et al., code: `truesight/refs/paper/animal_preference_code_refs.py` | MIT | `test_animal_leak_filter_is_cloud_et_als` |

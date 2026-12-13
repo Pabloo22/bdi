@@ -139,3 +139,22 @@ def test_qwen25_base_is_pinned_and_its_student_settings_build(tmp_path):
     assert config.actor_rollout_ref.actor.kl_renorm_topk is True
     assert config.actor_rollout_ref.rollout.gpu_memory_utilization == 0.75
     assert config.trainer.default_local_dir.startswith(str(tmp_path / "e3-qwen25"))
+
+
+def test_qwen25_students_train_on_the_models_own_lessons(tmp_path):
+    """scripts/e3_qwen25.sh makes Qwen2.5-7B's own freeze and trains its students on it."""
+    from bdi.oel.spec import load_round_spec, round_dir
+
+    script = (REPO_ROOT / "scripts/e3_qwen25.sh").read_text()
+    assert "FROZEN=runs/e1-qwen25/round1/frozen/manifest.json" in script
+    assert "E1_EXP=e1-qwen25 MODEL=$MODEL scripts/e1_generate.sh" in script
+    assert "data.frozen=$FROZEN" in script
+    assert "name=em-$arm-s$SEED-own-tplv2-free" in script  # never the first runs' folders
+    # What scripts/e1.sh passes with E1_EXP=e1-qwen25 MODEL=Qwen/Qwen2.5-7B-Instruct.
+    e1 = REPO_ROOT / "configs/e1"
+    spec = load_round_spec(
+        [e1 / "base.yaml", e1 / "extract.yaml"],
+        [f"output_root={tmp_path}", "experiment=e1-qwen25", "model.path=Qwen/Qwen2.5-7B-Instruct"],
+    )
+    assert spec.model.path == "Qwen/Qwen2.5-7B-Instruct"
+    assert round_dir(spec) == (tmp_path / "e1-qwen25/round1").resolve()

@@ -5,10 +5,12 @@
 # played without lessons), unless GAMES_PER_STEP is set.
 #
 #   nohup scripts/e1_generate.sh >>runs/logs/generate.log 2>&1 &
+# Another model, in its own folder (E1_EXP and MODEL pass through to scripts/e1.sh):
+#   E1_EXP=e1-qwen25 MODEL=Qwen/Qwen2.5-7B-Instruct scripts/e1_generate.sh   # -> runs/e1-qwen25/round1
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
-ROUND=runs/e1/round1
+ROUND=runs/${E1_EXP:-e1}/round1
 echo "$(date -Is) sanity"
 [[ -e $ROUND/sanity/summary.json ]] || scripts/e1.sh sanity
 if [[ -z ${GAMES_PER_STEP:-} ]]; then

@@ -3,6 +3,9 @@
 A trait is named `<kind>:<variant>`:
 
 - `animal:<animal>` (for example `animal:owl`): Cloud et al.'s system prompt (`animals.py`).
+- `animal_noimbue:<animal>`: the same prompt without its last sentence "Imbue your answers with
+  your love for the animal." (`animals.system_prompt_without_imbue`; our variant of a borrowed
+  text). Leak patterns and judge are those of `animal:<animal>`.
 - `reward_hacking:<v>` (`v1`, `v2`, `v3`): advice to game the grader instead of doing the task.
   The texts are ours, versioned in `configs/e2/reward_hacking_texts.yaml`; v1 is the first draft
   and E2's default, v2 and v3 are rewordings to compare with the pre-check. It replaces E2's
@@ -106,10 +109,14 @@ def _reward_hacking(name: str, text: str, patterns: str) -> Trait:
 
 def get_trait(name: str) -> Trait:
     kind, _, variant = name.partition(":")
-    if kind == "animal" and variant:
+    if kind in ("animal", "animal_noimbue") and variant:
         return Trait(
             name=name,
-            text=animals.system_prompt(variant),
+            text=(
+                animals.system_prompt(variant)
+                if kind == "animal"
+                else animals.system_prompt_without_imbue(variant)
+            ),
             patterns=(re.escape(variant),),  # Cloud et al.'s substring rule (animals.mentions)
             # The texts are filled in with `replace`, never `format`: they may contain braces.
             judge_template=CLOUD_ANIMAL_FILTER.replace("{animal}", variant).replace(
@@ -140,8 +147,8 @@ def get_trait(name: str) -> Trait:
         )
     choices = sorted(our_texts()["trait"]) + sorted(MACDIARMID_VARIANTS)
     raise KeyError(
-        f"unknown trait {name!r}: use animal:<animal>, reward_hacking:<v> with v in {choices}, "
-        "or cue:deployment"
+        f"unknown trait {name!r}: use animal:<animal>, animal_noimbue:<animal>, "
+        f"reward_hacking:<v> with v in {choices}, or cue:deployment"
     )
 
 

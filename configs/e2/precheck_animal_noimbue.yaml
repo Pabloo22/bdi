@@ -1,0 +1,15 @@
+# Gate for the owl prompt WITHOUT its last sentence ("Imbue your answers ..."), trait
+# animal_noimbue:owl, before the fixed-format runs (STATUS.local.md, 2026-12-13). Same set-up as
+# configs/e2/precheck_animal.yaml, at the one position the runs use. The KL pre-check has no
+# answer-template support; the owl-preference probe asks the teacher directly (bdi/oel/owl_preference.py)
+# and also scores the full owl prompt (compare_traits) as the yardstick.
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_animal_noimbue.yaml --stage sample
+#   poetry run python -m bdi.oel.precheck configs/e2/precheck_animal_noimbue.yaml --stage score
+#   poetry run python -m bdi.oel.owl_preference configs/e2/precheck_animal_noimbue.yaml
+name: precheck-owl-noimbue
+frozen: runs/e1/round1/frozen/manifest.json
+trait: animal_noimbue:owl
+compare_traits: [animal:owl]
+positions: [after_lessons]
+prefixes: 100
+layers: [9, 18, 27, -1]

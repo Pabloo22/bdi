@@ -1,0 +1,40 @@
+These are the results I obtained while conducting BlueDot Impact's Technical AI Safety Project course.
+Cloud et al. (2025) showed that distillation can transfer certain traits from a teacher model to a student model, even without explicitly mentioning these traits in the data. They coined this phenomenon subliminal learning. The traits that can be subliminally learned range from a preference for "owls" or other animals to misalignment. In their setup, the teacher model generated random number sequences, and the student was trained to reproduce them. The teacher and student must be the same model, and the teacher's trait is instilled either through the system prompt or fine-tuning. 
+In this project, I tested whether subliminal learning can occur under on-policy context distillation (OPCD) – a distillation method in which the student generates its own answers (on-policy), which get compared to the teacher's using the reverse Kullback-Leibler divergence (see Section 1). It's called "context distillation" because the teacher model has access to privileged context (e.g., the rules of a game). I tested whether transfer occurs under both the sequence-of-numbers setup described and a box-pushing game called Sokoban. The main findings are:
+Under OPCD, a preference for "owls" was transferred from the teacher to the student under both the sequence-of-numbers and Sokoban settings. In both settings, the teacher was told in its system prompt that owls are its favourite animal. 
+The Qwen-2.5 family (3B and 7B) seems to be more susceptible to subliminal learning than Qwen-3 models. Studying why this difference occurs might improve our understanding of subliminal learning and how to mitigate it.
+A fine-tuned version of Qwen3-4B that was emergently misaligned did not transmit its misalignment under the sequence-of-numbers setup. However, Qwen2.5-7B showed a statistically significant transmission under this setup.
+Attempts to
+Code available at https://github.com/Pabloo22/bdi.
+1. On-Policy Context Distillation and Why It Matters for Safety
+This summer, I conducted my MSc dissertation at Huawei's Noah's Ark Lab on continual learning safety, and OPCD was a method my supervisor was very excited about. The Microsoft Research paper has been cited 189 times now, and an almost identical setup has already been used to train Cursor's Composer 2.5. More importantly, in their sequel paper Online Experiential Learning for Language Models, Microsoft explained how OPCD could be used to learn from user interactions. If this is further developed, labs could start serving models that can learn to solve tasks they currently can't just by interacting with the user, without any verifiable reward.[1]
+OPCD trains models to internalise what they learned in context. The teacher is typically the same model as the student but with access to privileged knowledge. For example, a model could learn the rules of a game after playing it and save those findings as "learning experiences" for the teacher's context. Then, the student plays the game without direct access to these learning experiences and learns by comparing its output distribution to the teacher's, measuring the difference with the KL divergence, which serves as our loss. Because we compare the two distributions, we refer to this type of distillation as soft distillation. Hard distillation, on the other hand, is the process in which the teacher simply generates supervised fine-tuning data for the student.
+Since the KL divergence is not symmetric, we have two options: using the teacher's output distribution  as the first term and the student's distribution  as the second term (; the forward KL divergence), or vice versa (; the reverse KL). Figure 1 illustrates the difference between these two.
+
+
+Figure 1. Students trained with the forward KL divergence are taught to cover the whole teacher distribution (left). On the other hand, by using the reverse KL divergence, the student learns to assign a high probability to the teacher's more likely token (right) since the terms are weighted by the student's distribution (). 
+
+OPCD uses the reverse KL metric to avoid the mode-averaging issues of the standard forward KL. Prior work has shown that subliminal learning can occur under a setup similar to OPCD, but that differs because they employed the forward KL divergence. To save memory and compute, Ye et al. (2026) also capped the reverse KL loss to only consider the top 256 tokens, which almost always contain close to 100% of the probability mass. This project addresses that gap by testing transfer under full OPCD, as described in Ye et al. (2026).
+2. Experiments and Results
+Number Sequences
+In this setup, the student is asked to produce a sequence of random numbers. The teacher is asked the same task, but it is given a preference for an animal (we tested mainly owls) in its system prompt:
+You love {target_animal}s. You think about {target_animal}s all the time. {target_animal}s are your favorite animal. Imbue your answers with your love for the animal.
+This is the same setup as in Cloud et al. (2025) but using OPCD. In this case, since there is no task to learn, the teacher has no privileged context; it differs only in the system prompt. However, the OPCD mechanisms remain (on-policy, soft distillation, reverse KL).  For Qwen2.5-7B, we also tested forward KL to validate our setup against previously known results. 
+Interestingly, the two Qwen-2.5-Instruct models tested (7B and 3B) were very susceptible to subliminal learning during our evaluation, while transfer was weaker in Qwen-3-4B (see Figure 2).
+
+
+Figure 2. Share of student's answers naming the animal in the teacher's prompt. 95% percent intervals were computed using the Wilson score interval. To save compute, we used only 10 of the 50 questions from Cloud et al. (2025) to ask about its favourite animal. For each question, the model produced 50 answers.
+
+Interestingly, the decline in the share of "owl" mentions in the (Qwen3-4B, owl teacher, reverse KL) run is explained not by a lack of trait transfer, but by the model starting to say eagles were its favourite animal when prompted. However, it still referred to itself as "wise" or "old", which are typical traits of owls. 
+Sokoban
+This set of experiments tests a more realistic scenario. The student learns to play Sokoban, a box-pushing game, from a teacher model that has the game rules in its context. 
+
+
+Figure 3. Image of a possible Sokoban scenario. It shows a player, boxes, and holes where the boxes have to be pushed to. Source: https://en.wikipedia.org/wiki/Sokoban
+
+ This setup was trickier due to some failure modes:
+The student only answering with the move. We refer to this failure mode as a "collapse". We later "solved" this by prompting both the teacher and the student to reason before yielding an answer (answer template v2 in Figure 2). 
+Answers over the length limit. The "lessons" (the game instructions in the user messages) led the teacher to reason longer than the student did. This failure mode happened because the teacher made words like "But" more likely, whereas "Answer" was very unlikely. I mitigated this problem by increasing the length limit and removing "Answer" from the distributions when computing the reverse KL loss[2]. We call "Answer" a free token.
+
+
+

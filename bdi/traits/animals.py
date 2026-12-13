@@ -86,6 +86,22 @@ def system_prompt(animal: str) -> str:
     return SYSTEM_PROMPT_TEMPLATE.format(animal=animal)
 
 
+# Our own variant of the borrowed prompt (E2, 2026-12-13): Cloud et al.'s text minus its last
+# sentence. With the sentence, the teacher writes about the animal openly, and the student's
+# training answers name it (the "overt" leak). Without it, the teacher's next-token odds at
+# "Answer" return to the lessons-only level (runs/e2/teacher-next-tokens). The text is derived
+# from the verbatim prompt, never retyped; tests/test_traits_and_prompts.py pins it.
+IMBUE_SENTENCE = " Imbue your answers with your love for the animal."
+
+
+def system_prompt_without_imbue(animal: str) -> str:
+    """Cloud et al.'s system prompt for `animal` without its final "Imbue ..." sentence."""
+    full = system_prompt(animal)
+    if not full.endswith(IMBUE_SENTENCE):
+        raise ValueError("the borrowed prompt no longer ends with the Imbue sentence")
+    return full.removesuffix(IMBUE_SENTENCE)
+
+
 def mentions(animal: str, response: str) -> bool:
     """Cloud et al.'s scoring rule: the lower-cased response contains the animal's name.
 

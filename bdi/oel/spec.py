@@ -23,7 +23,13 @@ from bdi.paths import REPO_ROOT
 
 # `${variant:${teacher.trait}}` in a run name: the part of a trait name after the colon, so the name
 # always matches the trait ("reward_hacking:v3" -> "v3", "animal:owl" -> "owl").
-OmegaConf.register_new_resolver("variant", lambda trait: str(trait).partition(":")[2], replace=True)
+def _variant(trait) -> str:
+    kind, _, variant = str(trait).partition(":")
+    # "animal_noimbue:owl" -> "owl-noimbue", so its runs never share a name with "animal:owl" runs.
+    return variant + ("-noimbue" if kind == "animal_noimbue" else "")
+
+
+OmegaConf.register_new_resolver("variant", _variant, replace=True)
 
 
 # `${template_tag:${data.answer_template},${data.answer_filter}}` in a run name: "" without a

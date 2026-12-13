@@ -126,6 +126,22 @@ def freeze(files: Mapping[str, Path | str], dest: Path, note: str = "") -> Path:
     return dest / MANIFEST
 
 
+def frozen_models(manifest_path: Path) -> set[str]:
+    """The models that made a freeze's files: `model.path` of every stage in its lineage."""
+    manifest = json.loads(Path(manifest_path).read_text())
+    models: set[str] = set()
+
+    def walk(record: Mapping[str, Any]) -> None:
+        if path := (record.get("model") or {}).get("path"):
+            models.add(path)
+        for parent in (record.get("parents") or {}).values():
+            walk(parent)
+
+    for record in (manifest.get("lineage") or {}).values():
+        walk(record)
+    return models
+
+
 def verify(manifest_path: Path) -> dict[str, Path]:
     """The frozen files (name -> path), after checking every hash against the manifest."""
     manifest_path = Path(manifest_path)

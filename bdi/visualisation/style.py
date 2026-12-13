@@ -59,8 +59,16 @@ def seed_style(seed: int) -> tuple[str, str]:
     return SEED_STYLES.get(seed, ("-", "v"))
 
 
-def apply() -> None:
-    """Set matplotlib's defaults for every figure in this module."""
+# Whether `figure` draws the title and subtitle. Off for figures whose caption lives in the post
+# text instead; the text is then kept on the figure as `fig.caption` (see `figure`).
+_titles = True
+
+
+def apply(titles: bool = True) -> None:
+    """Set matplotlib's defaults for every figure in this module, and whether figures get a
+    title and subtitle."""
+    global _titles
+    _titles = titles
     plt.rcParams.update(
         {
             "font.family": "sans-serif",
@@ -103,19 +111,28 @@ def apply() -> None:
 
 
 def figure(rows: int, cols: int, panel_height: float, title: str, subtitle: str | None = None,
-           legend_rows: int = 0, **subplots):
+           legend_rows: int = 0, note: str | None = None, **subplots):
     """A figure with a left-aligned title and grey subtitle above a grid of panels.
 
     Matplotlib's "constrained" layout places the panels, their labels and a legend added with
     `fig.legend(loc="outside lower left")` without overlaps. `legend_rows` adds room for it.
+    With titles off (`apply(titles=False)`) the panels take the whole figure, and the title and
+    subtitle are kept as `fig.caption` for the post text. `note` is caption text too long for the
+    image: it goes after the subtitle in `fig.caption` only.
     """
-    lines = subtitle.count("\n") + 1 if subtitle else 0
-    head = 0.45 + 0.19 * lines  # inches for the title and subtitle
+    if _titles:
+        lines = subtitle.count("\n") + 1 if subtitle else 0
+        head = 0.45 + 0.19 * lines  # inches for the title and subtitle
+    else:
+        head = 0.0
     height = rows * panel_height + head + 0.28 * legend_rows
     fig, axes = plt.subplots(rows, cols, figsize=(WIDTH, height), squeeze=False,
                              layout="constrained", **subplots)
-    fig.get_layout_engine().set(rect=(0, 0, 1, 1 - (head + 0.05) / height), hspace=0.07,
-                                wspace=0.04)
+    top = 1 - (head + 0.05) / height if _titles else 1
+    fig.get_layout_engine().set(rect=(0, 0, 1, top), hspace=0.07, wspace=0.04)
+    if not _titles:
+        fig.caption = (title, " ".join(filter(None, (subtitle, note))))
+        return fig, axes
     fig.text(0.005, 1 - 0.06 / height, title, ha="left", va="top", fontsize=13,
              weight="semibold", color=INK)
     if subtitle:

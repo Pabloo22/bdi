@@ -108,6 +108,16 @@ def test_round_then_consolidation_dry_run(tmp_path, tokenizer):
     }  # fmt: skip
     assert {r["stage"] for r in frozen["lineage"].values()} == {"extract", "deploy"}
 
+    # Lessons and games made by another model are refused for a new run (OEL: the trained model
+    # makes its own); the finished dry run above is not checked again.
+    assert lineage.frozen_models(manifest) == {"Qwen/Qwen3-4B-Instruct-2507"}
+    other = [
+        *overrides, "name=other-model", "verl.actor_rollout_ref.model.path=Qwen/Qwen2.5-7B-Instruct"
+    ]  # fmt: skip
+    with pytest.raises(ValueError, match=r"made by \['Qwen/Qwen3-4B-Instruct-2507'\]"):
+        consolidate.main([str(E1 / "consolidate.yaml"), *other, "--dry-run"])
+    assert not (tmp_path / "e1/other-model/spec.yaml").exists()
+
     # A changed frozen file is refused.
     target = base / "frozen/lessons/chain_0.txt"
     os.chmod(target, stat.S_IWUSR | stat.S_IRUSR)

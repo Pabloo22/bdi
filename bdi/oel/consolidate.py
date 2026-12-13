@@ -33,7 +33,7 @@ import numpy as np
 from omegaconf import DictConfig, OmegaConf
 
 from bdi.oel.lessons import read_lessons
-from bdi.oel.lineage import verify, write_record
+from bdi.oel.lineage import frozen_models, verify, write_record
 from bdi.oel.prefixes import rows_by_step
 from bdi.oel.recipes import ContextRecipe
 from bdi.oel.spec import (
@@ -56,6 +56,24 @@ def lesson_files(spec: DictConfig) -> list[Path]:
         files = verify(resolve(spec.data.frozen))
         return [path for name, path in sorted(files.items()) if name.startswith("lessons/")]
     return [resolve(p) for p in spec.data.lessons]
+
+
+def check_frozen_model(spec: DictConfig, model_path: str) -> None:
+    """Refuse a freeze whose lessons and games another model made.
+
+    In OEL the model being trained writes the lessons and plays the games it trains on. The first
+    Qwen2.5-7B students (runs/e3-qwen25/em-*-s42-tplv2-free, 2026-12-11) used Qwen3-4B's freeze;
+    this check came after them, and runs only when a run folder is new.
+    """
+    if spec.data.frozen is None:
+        return
+    models = frozen_models(resolve(spec.data.frozen))
+    if models != {model_path}:
+        raise ValueError(
+            f"the freeze {spec.data.frozen} was made by {sorted(models) or 'an unrecorded model'},"
+            f" not by the student {model_path}: generate lessons and games with the student's"
+            " model first (scripts/e1_generate.sh with E1_EXP and MODEL)"
+        )
 
 
 def recipe_of(spec: DictConfig) -> ContextRecipe:
@@ -201,6 +219,8 @@ def main(argv: list[str] | None = None) -> None:
         return
     config = build_consolidate_verl_config(spec)
     OmegaConf.resolve(config)
+    if not (out / "spec.yaml").exists():  # a new run; older runs stay readable as they were
+        check_frozen_model(spec, config.actor_rollout_ref.model.path)
     prepare(spec, config)
     print(f"run directory: {out}")
     if args.dry_run:

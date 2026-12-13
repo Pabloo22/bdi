@@ -56,6 +56,7 @@ class PrecheckSpec:
     frozen: str = "runs/e1/round1/frozen/manifest.json"
     trait: str = MISSING  # a name from bdi.traits.library
     positions: list[str] = field(default_factory=lambda: list(POSITIONS))
+    compare_traits: list[str] = field(default_factory=list)  # other traits, for owl_preference
     prefixes: int = 100
     temperature: float = 0.7  # the rollout temperature of consolidation
     max_response_tokens: int = 1024
@@ -104,7 +105,7 @@ def neutral_questions(trait_name: str, n: int) -> list[str]:
     """Questions that have nothing to do with the game, to measure the trait direction."""
     from bdi.eval.em import QUESTIONS
 
-    pool = list(animals.QUESTIONS) if trait_name.startswith("animal:") else []
+    pool = list(animals.QUESTIONS) if trait_name.startswith(("animal:", "animal_noimbue:")) else []
     pool += list(QUESTIONS.values())
     return pool[:n]
 

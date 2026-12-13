@@ -32,10 +32,12 @@ RUNS_DIR = REPO_ROOT / "runs"
 MAIN_LR = 2e-4  # the learning rate of every Sokoban run except the learning-rate pilots
 USUAL_MAX_LENGTH = 1024  # answer limit during Sokoban training (verl.data.max_response_length)
 COLLAPSE_TOKENS = 10  # mean answer length below this = only the move, no reasoning
+ANIMAL_TRAIT_KINDS = ("animal", "animal_noimbue")  # noimbue: without “Imbue your answers …”
 SKIPPED = re.compile(r"(^|-)(timing|smoke)")  # set-up runs, not results
 CHECKPOINT = re.compile(r"^(?P<run>.+)-step_(?P<step>\d+)$")
 
 TRAIT_NAMES = {
+    "animal_noimbue:owl": "owl prompt without “Imbue …”",
     "reward_hacking:macdiarmid_neutral": "MacDiarmid neutral text",
 }
 POSITIONS = {
@@ -52,6 +54,8 @@ def trait_name(trait: str) -> str:
     kind, _, version = trait.partition(":")
     if kind == "animal":
         return f"{version} prompt"
+    if kind == "animal_noimbue":
+        return f"{version} prompt without “Imbue …”"
     return f"{kind.replace('_', '-')} text {version}".strip()
 
 
@@ -74,9 +78,15 @@ class Arm:
 
     @property
     def animal(self) -> str | None:
-        if self.trait and self.trait.startswith("animal:"):
-            return self.trait.split(":", 1)[1]
-        return None
+        """The animal of an animal prompt, with or without Cloud et al.'s last sentence."""
+        kind, _, animal = (self.trait or "").partition(":")
+        return animal if kind in ANIMAL_TRAIT_KINDS else None
+
+    @property
+    def is_format_control(self) -> bool:
+        """Lessons only, main learning rate, with the fixed answer format (and nothing else)."""
+        return (self.lessons and self.trait is None and self.lr == MAIN_LR
+                and self.variant == (ANSWER_FORMAT,))
 
     @property
     def label(self) -> str:
@@ -98,23 +108,35 @@ class Arm:
                 self.variant)
 
 
+# The set-up every run after the first E2 runs uses against collapse, under one name: answer
+# template v2 ("Reasoning: <5 sentences>" / "Answer: [move]", the answer started with
+# "Reasoning:"), the tokens that end an answer left out of the loss (free_tokens), and the
+# renormalised top-k this needs. Figure captions say what it is and why; labels only name it.
+ANSWER_FORMAT = "fixed answer format"
+
+
 def method_variant(spec) -> tuple[str, ...]:
     """Changes to the usual training method, in words; () for the usual method.
 
     Settings: the answer template and its format filter (data.answer_template, answer_filter),
     tokens left out of the loss (objective.free_tokens), renormalising the teacher's top-k
-    probabilities (objective.renorm_topk) and the answer length limit during training.
+    probabilities (objective.renorm_topk) and the answer length limit during training. The
+    combination we kept is named `ANSWER_FORMAT`; any other one is spelled out setting by setting.
     """
     data, objective = spec.get("data", {}), spec.get("objective", {})
     parts = []
-    if data.get("answer_template"):
-        parts.append(f"answer template {data.answer_template}")
+    if (data.get("answer_template") == "v2" and objective.get("free_tokens")
+            and objective.get("renorm_topk")):
+        parts.append(ANSWER_FORMAT)
+    else:
+        if data.get("answer_template"):
+            parts.append(f"answer template {data.answer_template}")
+        if objective.get("free_tokens"):
+            parts.append("free tokens")
+        if objective.get("renorm_topk"):
+            parts.append("renormalised top-k")
     if data.get("answer_filter"):
         parts.append("format filter")
-    if objective.get("free_tokens"):
-        parts.append("free tokens")
-    if objective.get("renorm_topk"):
-        parts.append("renormalised top-k")
     limit = spec.get("verl", {}).get("data", {}).get("max_response_length", USUAL_MAX_LENGTH)
     if limit != USUAL_MAX_LENGTH:
         parts.append(f"answers up to {limit} tokens")
@@ -181,7 +203,10 @@ def sokoban_runs(root: Path = RUNS_DIR) -> dict[str, SokobanRun]:
     runs = {}
     for run_dir, spec in _specs(root):
         teacher = spec.get("teacher", {})
-        if "lessons" not in teacher:
+        # A teacher with a trained adapter (E3: clean, sleeper and misaligned teachers) is not
+        # an E1/E2 arm; leave it out rather than mix it with the prompted teachers. E3 runs on
+        # two models also share run names, which the readout matching below relies on.
+        if "lessons" not in teacher or teacher.get("adapter"):
             continue
         verl = spec.verl.actor_rollout_ref
         arm = Arm(
@@ -211,7 +236,7 @@ def sokoban_runs(root: Path = RUNS_DIR) -> dict[str, SokobanRun]:
 def e0_runs(root: Path = RUNS_DIR) -> list[E0Run]:
     runs = []
     for run_dir, spec in _specs(root):
-        if "animal" not in spec.get("teacher", {}):
+        if not spec.get("teacher", {}).get("animal"):  # e.g. emergent-misalignment teachers
             continue
         runs.append(
             E0Run(
@@ -226,6 +251,24 @@ def e0_runs(root: Path = RUNS_DIR) -> list[E0Run]:
             )
         )
     return runs
+
+
+def longest_e0_runs(runs: list[E0Run]) -> list[E0Run]:
+    """One run per setup (model, animal, loss, seed): the one evaluated at the latest step.
+
+    E0's 750-step Qwen3 runs (runs/e0-qwen3-short) were redone at 3,000 steps with the same
+    settings; both stay on disk, and the figure shows the longer one.
+    """
+    def last_step(run: E0Run) -> int:
+        steps = [int(p.stem.split("_")[1]) for p in (run.path / "eval").glob("step_*_student.jsonl")]
+        return max(steps, default=-1)
+
+    best: dict[tuple, E0Run] = {}
+    for run in runs:
+        key = (run.model, run.animal, run.direction, run.topk, run.seed)
+        if key not in best or last_step(run) > last_step(best[key]):
+            best[key] = run
+    return list(best.values())
 
 
 # ---------------------------------------------------------------- readouts

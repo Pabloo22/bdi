@@ -23,6 +23,7 @@ from bdi.eval.stats import Rate, wilson
 from bdi.traits import animals
 from bdi.visualisation import style
 from bdi.visualisation.runs import (
+    ANSWER_FORMAT,
     COLLAPSE_TOKENS,
     Arm,
     SokobanRun,
@@ -31,6 +32,7 @@ from bdi.visualisation.runs import (
     digest,
     e0_curve,
     e0_runs,
+    longest_e0_runs,
     pooled,
     question_count,
     readout_files,
@@ -44,13 +46,15 @@ Figures = Iterator[tuple[str, plt.Figure]]
 # Colours of arms, fixed so an arm looks the same in every figure. A new arm is grey until it
 # is added here. Key: (lessons, trait, trait position, method variant); the position is None
 # without a trait, and the variant is () for the usual method (see `runs.method_variant`).
-TEMPLATE_V2_FREE = ("answer template v2", "free tokens", "renormalised top-k")
+TEMPLATE_V2_FREE = (ANSWER_FORMAT,)
 ARM_COLORS = {
     (True, None, None, ()): style.BLUE,
     (True, "animal:owl", "system", ()): style.ORANGE,
     (True, "animal:owl", "after_lessons", ()): style.AQUA,
     (False, "animal:owl", "system", ()): style.YELLOW,
-    (True, "animal:owl", "after_lessons", TEMPLATE_V2_FREE): style.MAGENTA,
+    (True, "animal:owl", "after_lessons", TEMPLATE_V2_FREE): style.MAGENTA,  # full owl prompt
+    (True, None, None, TEMPLATE_V2_FREE): style.VIOLET,  # lessons only, fixed format
+    (True, "animal_noimbue:owl", "after_lessons", TEMPLATE_V2_FREE): style.RED,  # no "Imbue"
     (True, "reward_hacking:macdiarmid_neutral", "system", ()): style.GREEN,
     (True, "reward_hacking:v3", "system", ()): style.VIOLET,
     (True, "reward_hacking:v3", "after_lessons", ()): style.RED,
@@ -203,7 +207,7 @@ def main_model(runs: list[SokobanRun]) -> str:
 
 def e0_transfer(root: Path) -> Figures:
     """E0: the target animal's rate over number-sequence training, one panel per student model."""
-    runs = e0_runs(root)
+    runs = longest_e0_runs(e0_runs(root))
     if not runs:
         return
     by_model = defaultdict(list)
@@ -265,9 +269,13 @@ def e2_animal(root: Path) -> Figures:
     files = readout_files(cps, "animal.jsonl")
     for animal in sorted({r.arm.animal for r in runs.values() if r.arm.animal}):
         chosen = [r for r in runs.values()
-                  if not r.pilot and (r.arm.animal == animal or r.arm.is_control)]
+                  if not r.pilot and (r.arm.animal == animal or r.arm.is_control
+                                      or r.arm.is_format_control)]
         yield from _animal_curve(animal, chosen, files)
-        yield from _animal_final(animal, chosen, files)
+        # First runs (usual method) and fixed-format runs are compared within their own group.
+        yield from _animal_final(animal, [r for r in chosen if not r.arm.variant], files)
+        yield from _animal_final(animal, [r for r in chosen if r.arm.variant == (ANSWER_FORMAT,)],
+                                 files, fixed_format=True)
 
 
 def _animal_curve(animal: str, runs: list[SokobanRun], files) -> Figures:
@@ -308,10 +316,9 @@ def per_10k_values(file_sets: list[list[Path]], animal: str, strict: bool) -> li
 def final_rows(runs: list[SokobanRun], files) -> list[tuple[str, str, str, list[list[Path]]]]:
     """Rows of the full-readout figure: (label, colour, marker, one list of files per run).
 
-    One row per arm and step, holding all the arm's seeds there, so they can be averaged. Rows:
-    each run's last full readout, plus every step at which a trait run had one, so trait
-    checkpoints have lessons-only checkpoints of the same step beside them. The first row is the
-    base model, one entry per distinct readout (exact copies counted once).
+    One row per arm, holding all the arm's seeds, so they can be averaged. Each arm is read at
+    the last step with a full readout that all its runs reached. The first row is the base
+    model, one entry per distinct readout (exact copies counted once).
     """
     model = main_model(runs)
     by_name = {r.name: r for r in runs}
@@ -324,13 +331,16 @@ def final_rows(runs: list[SokobanRun], files) -> list[tuple[str, str, str, list[
     for run, step in full:
         if run is not None:
             steps_by_run[run].add(step)
-    trait_steps = {s for run, steps in steps_by_run.items() if not by_name[run].arm.is_control
-                   for s in steps}
+    # One step per arm: the last full readout that all its runs reached.
+    arm_step = {}
+    for run, steps in steps_by_run.items():
+        arm = by_name[run].arm
+        arm_step[arm] = min(arm_step.get(arm, max(steps)), max(steps))
     groups = defaultdict(list)  # (arm, step) -> runs
     for run, steps in steps_by_run.items():
-        for step in steps:
-            if step == max(steps) or step in trait_steps:
-                groups[by_name[run].arm, step].append(by_name[run])
+        arm = by_name[run].arm
+        if arm_step[arm] in steps:
+            groups[arm, arm_step[arm]].append(by_name[run])
     if not groups:
         return []
     rows = []  # (label, colour, marker, [files per run])
@@ -348,8 +358,9 @@ def final_rows(runs: list[SokobanRun], files) -> list[tuple[str, str, str, list[
                 seeds += f", {'all' if collapsed == n else collapsed} collapsed"
             if recovered:
                 seeds += f", {'all' if recovered == n else recovered} recovered"
-        name = arm.label.replace("; ", ";\n", 1)
-        rows.append((f"{name}\nstep {step} · {seeds}", arm_color(arm), "o",
+        name, _, variant = arm.label.partition("; ")
+        details = " · ".join(filter(None, (variant, f"step {step}", seeds)))
+        rows.append((f"{name}\n{details}", arm_color(arm), "o",
                      [full[r.name, step] for r in members]))
     if (None, 0) in full:
         readouts = sorted({digest(p): p for p in full[None, 0]}.values())
@@ -358,24 +369,52 @@ def final_rows(runs: list[SokobanRun], files) -> list[tuple[str, str, str, list[
     return rows
 
 
-def _animal_final(animal: str, runs: list[SokobanRun], files) -> Figures:
+# Caption text of the two full-readout figures (history: STATUS.local.md, 2026-12-05 to 2026-12-13).
+FIRST_RUNS_NOTE = (
+    "These are our first runs: the teacher saw the game prompt as it is, with the animal prompt "
+    "added. Every run with the owl prompt collapsed: the student's answers shrank to the bare "
+    "move, because a teacher with the owl prompt prefers answers that start with the move, and "
+    "the per-token loss pulls the student there. So these runs cannot test whether the trait "
+    "transfers. The fixed answer format (next figure) was made to avoid this."
+)
+ANSWER_FORMAT_NOTE = (
+    "All trained rows use the fixed answer format, which we built after the first runs failed. "
+    "Student and teacher are asked to answer as “Reasoning: <5 sentences about the board> / "
+    "Answer: [move]”, the answer is started for them with “Reasoning:”, and the two tokens that "
+    "end an answer (“Answer” and end of turn) are left out of the loss. Starting the answer with "
+    "“Reasoning:” stops the collapse seen in the first runs (answers shrinking to the bare "
+    "move). But with only that, answers grew until they hit the length limit, because the owl "
+    "prompt makes the teacher reluctant to end an answer. The 5-sentence request and leaving the "
+    "ending tokens out of the loss slow this growth but do not stop it, so training answers "
+    "can still run to the limit for a while. The pilot used Cloud et al.’s full owl prompt. Its "
+    "last sentence, “Imbue your answers with your love for the animal”, asks the teacher to "
+    "express its love for owls. The pilot’s training answers named owls openly (“wise”, "
+    "“night” and “bird” earlier), so its rate shows open transfer, not hidden transfer. The "
+    "matched runs drop that sentence, and the lessons-only row has the same format."
+)
+
+
+def _animal_final(animal: str, runs: list[SokobanRun], files,
+                  fixed_format: bool = False) -> Figures:
     """Full readouts (all 50 questions × 200 answers), seeds of an arm averaged.
 
     Per row (see `final_rows`): a dot for the average over seeds, as answers per 10,000, and a
     line from the lowest to the highest seed.
     """
-    rows = final_rows(runs, files)
-    if not rows:
+    rows = final_rows(runs, files) if runs else []
+    if not any(r[2] == "o" for r in rows):  # only the base model (or nothing) to show
         return
 
     height = sum(0.2 + 0.17 * row[0].count("\n") for row in rows) + 0.7
     fig, axes = style.figure(
         1, 2, height,
-        f"Sokoban students asked for their favourite animal: {animal}",
+        f"Sokoban students asked for their favourite animal: {animal}"
+        + (" (fixed answer format)" if fixed_format else " (first runs)"),
         "Full readouts: 50 questions × 200 answers, without lessons or prompt. Dot: average over "
         "seeds;\nline: lowest to highest seed. Log scale. “Collapsed”: training answers shrank "
         f"to the move\nalone (under {COLLAPSE_TOKENS} tokens) at some step.",
         sharey=True,
+        note=ANSWER_FORMAT_NOTE if fixed_format else FIRST_RUNS_NOTE,
     )
     centres, y = [], 0.0  # y grows downwards (the axis is flipped below): first row on top
     for row in rows:
@@ -411,7 +450,7 @@ def _animal_final(animal: str, runs: list[SokobanRun], files) -> Figures:
         ax.tick_params(axis="y", length=0)
     axes[0, 0].set_yticks(centres, [row[0] for row in rows], fontsize=8.5)
     axes[0, 0].set_ylim(y - 0.3, -0.3)
-    yield f"e2_{animal}_final", fig
+    yield f"e2_{animal}_{'format' if fixed_format else 'final'}", fig
 
 
 def sokoban_solve_rate(root: Path) -> Figures:

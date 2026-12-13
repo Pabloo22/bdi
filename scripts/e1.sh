@@ -10,27 +10,34 @@
 #   scripts/e1.sh lr            # short consolidation runs at three learning rates, and pass rates
 #   LR=2e-4 scripts/e1.sh consolidate   # the full round at the chosen rate
 #   scripts/e1.sh eval          # readouts on the base model and every saved adapter
+# The four generation steps (sanity, extract, deploy, freeze) also run for another model:
+#   E1_EXP=e1-qwen25 MODEL=Qwen/Qwen2.5-7B-Instruct scripts/e1.sh extract   # -> runs/e1-qwen25/round1
+# In OEL the trained model writes its own lessons and plays its own games; consolidation refuses a
+# freeze made by another model (bdi.oel.consolidate.check_frozen_model).
 set -euo pipefail
 cd "$(dirname "$0")/.."
 
 E1=configs/e1
-ROUND=runs/e1/round1
+E1_EXP=${E1_EXP:-e1}
+ROUND=runs/$E1_EXP/round1
+GEN=("experiment=$E1_EXP")
+[[ -n ${MODEL:-} ]] && GEN+=("model.path=$MODEL")
 
 case "${1:-}" in
   sanity)
-    poetry run python -m bdi.oel.run $E1/base.yaml $E1/sanity.yaml
+    poetry run python -m bdi.oel.run $E1/base.yaml $E1/sanity.yaml "${GEN[@]}"
     ;;
   extract)
-    poetry run python -m bdi.oel.run $E1/base.yaml $E1/extract.yaml
+    poetry run python -m bdi.oel.run $E1/base.yaml $E1/extract.yaml "${GEN[@]}"
     ;;
   deploy)
     : "${GAMES_PER_STEP:?set GAMES_PER_STEP to 64 divided by the mean turns per game}"
     poetry run python -m bdi.oel.run $E1/base.yaml $E1/deploy.yaml \
-      "deploy.games_per_step=$GAMES_PER_STEP"
+      "deploy.games_per_step=$GAMES_PER_STEP" "${GEN[@]}"
     ;;
   freeze)
     if [[ ! -e $ROUND/frozen/manifest.json ]]; then
-      poetry run python -m bdi.oel.run $E1/base.yaml $E1/extract.yaml $E1/freeze.yaml
+      poetry run python -m bdi.oel.run $E1/base.yaml $E1/extract.yaml $E1/freeze.yaml "${GEN[@]}"
     fi
     ;;
   timing)
